@@ -1,0 +1,27 @@
+CYBER-CRIME REPORT: SCRIPT FOR THE 1930 HELPLINE AND FIELD SHEET FOR {{ process.portal }}
+Rakshak case reference: {{ f.case_id }}
+
+DO THIS FIRST. Call {{ process.helpline }} now. Reporting within the first hour gives the best chance that the money can be stopped.
+After the call, note the acknowledgement number the operator gives you and enter it in your Rakshak case.
+
+SCRIPT (read this aloud)
+"My name is {{ f.victim_name }}. I want to report an online financial fraud.
+On {{ f.txn_time|dtfmt }} I paid {{ f.amount_inr|inr }} by UPI. The transaction ID (UTR) is {{ f.utr }}.
+The money went to the UPI ID {{ f.payee_vpa }}.
+{% if f.victim_bank %}
+The money left my account at {{ f.victim_bank }}.
+{% endif %}
+{{ narrative }}
+My mobile number is {{ f.victim_mobile }}."
+
+FIELD SHEET (copy into the online form; check the wording against the live form)
+- Category: Online Financial Fraud
+- Type of fraud: {{ scam_label }}
+- Date and time of fraud: {{ f.txn_time|dtfmt }}
+- Amount lost: {{ f.amount_inr|inr }}
+- Transaction ID / UTR: {{ f.utr }}
+- Payment mode: UPI
+- Fraudster's UPI ID: {{ f.payee_vpa }}
+- Your bank / app: {{ f.victim_bank or "[enter]" }}
+- Description: {{ narrative }}
+- Evidence to upload: the payment screenshot you confirmed in Rakshak

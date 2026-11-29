@@ -1,0 +1,27 @@
+policies:
+  - key: rbi_unauthorised_txn
+    version: 1
+    source_url: https://www.rbi.org.in/Scripts/NotificationUser.aspx?Id=11040
+    note: RBI circular of 6 July 2017 on limiting customer liability. Working days are counted per the customer's home branch schedule.
+    value:
+      zero_liability_report_within_working_days: 3
+      shadow_reversal_within_working_days: 10
+      beyond_seven_working_days: "liability decided by the bank's board-approved policy"
+
+  - key: rbi_tat_upi
+    version: 1
+    source_url: https://www.rbi.org.in/scripts/NotificationUser.aspx?Id=11693
+    note: >
+      RBI circular of 20 Sept 2019 (TAT for failed transactions). VERIFY before launch whether "T + n days" is
+      counted in working or calendar days, then change day_counting below; no code change is needed.
+    value:
+      day_counting: working
+      scenarios:
+        debited_not_credited:
+          label: "Account debited but beneficiary not credited"
+          tat_days: 1
+          compensation_per_day_inr: 100
+        debited_no_merchant_confirmation:
+          label: "Account debited but confirmation not received at merchant"
+          tat_days: 5
+          compensation_per_day_inr: 100

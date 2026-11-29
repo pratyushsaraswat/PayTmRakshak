@@ -1,0 +1,37 @@
+handle,app,psp_bank,source
+apl,Amazon Pay,Axis Bank,https://npci.org.in/what-we-do/upi/3rd-party-apps
+yapl,Amazon Pay,Yes Bank,https://npci.org.in/what-we-do/upi/3rd-party-apps
+rapl,Amazon Pay,RBL Bank,https://npci.org.in/what-we-do/upi/3rd-party-apps
+okaxis,Google Pay,Axis Bank,https://npci.org.in/what-we-do/upi/3rd-party-apps
+okhdfcbank,Google Pay,HDFC Bank,https://npci.org.in/what-we-do/upi/3rd-party-apps
+okicici,Google Pay,ICICI Bank,https://npci.org.in/what-we-do/upi/3rd-party-apps
+oksbi,Google Pay,State Bank of India,third-party list citing NPCI (verify)
+ybl,PhonePe,Yes Bank,third-party list citing NPCI (verify)
+ibl,PhonePe,ICICI Bank,third-party list citing NPCI (verify)
+axl,PhonePe,Axis Bank,third-party list citing NPCI (verify)
+ptaxis,Paytm,Axis Bank,third-party list citing NPCI (verify)
+pthdfc,Paytm,HDFC Bank,third-party list citing NPCI (verify)
+ptyes,Paytm,Yes Bank,third-party list citing NPCI (verify)
+ptsbi,Paytm,State Bank of India,third-party list citing NPCI (verify)
+paytm,Paytm,,legacy handle being migrated per NPCI press release
+upi,BHIM,,third-party list citing NPCI (verify)
+sib,SIB Mirror+,South Indian Bank,third-party list citing NPCI (verify)
+kotak,Kotak Mobile Banking,Kotak Mahindra Bank,third-party list citing NPCI (verify)
+ikwik,MobiKwik,,third-party list citing NPCI (verify)
+indus,IndusInd Bank app,IndusInd Bank,third-party list citing NPCI (verify)
+barodampay,BHIM Baroda Pay,Bank of Baroda,third-party list citing NPCI (verify)
+rbl,BHIM RBL Pay,RBL Bank,third-party list citing NPCI (verify)
+idbi,BHIM PayWiz,IDBI Bank,third-party list citing NPCI (verify)
+yesg,Groww,Yes Bank,third-party list (verify)
+csbpay,CSB Pay,CSB Bank,third-party list (verify)
+federal,FedMobile,Federal Bank,third-party list (verify)
+hsbc,HSBC Simply Pay,HSBC,third-party list (verify)
+cnrb,Canara Bank,Canara Bank,third-party list (verify)
+boi,BHIM BOI UPI,Bank of India,third-party list (verify)
+dlb,BHIM DLB UPI,Dhanlaxmi Bank,third-party list (verify)
+axisbank,Axis Bank / CRED,Axis Bank,third-party list (verify)
+sliceaxis,Slice,Axis Bank,third-party list (verify)
+yespay,YES Pay Next,Yes Bank,third-party list citing NPCI (verify)
+unionbankofindia,Union Bank Nxt,Union Bank of India,third-party list citing NPCI (verify)
+uboi,Union Bank Nxt,Union Bank of India,third-party list citing NPCI (verify)
+unionbank,Union Bank Nxt,Union Bank of India,third-party list citing NPCI (verify)

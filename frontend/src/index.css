@@ -1,0 +1,5 @@
+@import "tailwindcss";
+
+:root { --navy: #002970; --sky: #00baf2; }
+body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Devanagari", sans-serif; }
+.pre { white-space: pre-wrap; word-break: break-word; }

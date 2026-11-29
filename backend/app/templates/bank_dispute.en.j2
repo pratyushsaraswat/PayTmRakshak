@@ -1,0 +1,34 @@
+To: The Grievance Redressal Officer
+{{ f.victim_bank or "[Enter your bank / UPI app name]" }}
+
+Subject: Complaint about a fraudulent UPI debit of {{ f.amount_inr|inr }} (UTR {{ f.utr }})
+
+Rakshak case reference: {{ f.case_id }}
+Complainant: {{ f.victim_name }}, mobile {{ f.victim_mobile }}
+{% if f.victim_upi_id %}
+Complainant UPI ID: {{ f.victim_upi_id }}
+{% endif %}
+
+TRANSACTION DETAILS
+- Amount: {{ f.amount_inr|inr }}
+- UTR / RRN: {{ f.utr }}
+- Date and time: {{ f.txn_time|dtfmt }}
+- Paid to UPI ID: {{ f.payee_vpa }}{% if f.payee_bank %} ({{ f.payee_bank }}){% endif %}
+
+WHAT HAPPENED
+{{ narrative }}
+
+REQUEST
+{% if f.authorised_by_victim is sameas false %}
+I did not authorise this transaction. I am notifying you of it on {{ reported_on|dtfmt }}{% if within_zero_liability %}, which is within {{ zero_liability_days }} working days of the transaction{% endif %}.
+Under the RBI circular on limiting customer liability in unauthorised electronic banking transactions (6 July 2017), I request that you credit the amount to my account within {{ reversal_days }} working days of this notice, and that you place a hold on the receiving account through your fraud channels.
+Reference: {{ unauth_source }}
+{% else %}
+I was misled by a fraudster into making this payment. I request that you (1) immediately place a hold on the receiving account through your fraud channels, (2) investigate the transaction, and (3) tell me in writing what was done and the outcome.
+{% endif %}
+
+Cyber-crime report (1930 / cybercrime.gov.in): {{ cyber_ref or "[enter the acknowledgement number once you receive it]" }}
+
+Please acknowledge this complaint with a complaint number.
+
+{{ f.victim_name }}

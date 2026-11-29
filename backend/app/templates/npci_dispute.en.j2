@@ -1,0 +1,22 @@
+UPI DISPUTE ESCALATION (use only if your UPI app and your bank have not resolved the complaint)
+Rakshak case reference: {{ f.case_id }}
+
+Complainant: {{ f.victim_name }}, mobile {{ f.victim_mobile }}
+Earlier complaint with the UPI app / bank: {{ app_reference or "[enter the complaint reference number]" }}
+{% if f.case_type == "FRAUD" and cyber_ref %}
+Cyber-crime acknowledgement number: {{ cyber_ref }}
+{% endif %}
+
+TRANSACTION
+- Amount: {{ f.amount_inr|inr }}
+- UTR / RRN: {{ f.utr }}
+- Date and time: {{ f.txn_time|dtfmt }}
+- Beneficiary UPI ID: {{ f.payee_vpa }}
+
+ISSUE
+{{ narrative }}
+{% if f.case_type == "PAYMENT_ISSUE" %}
+Under RBI's turnaround-time framework for failed transactions ({{ tat_source }}), the reversal was due by {{ f.due_on|dfmt }}. It is {{ f.days_late }} day(s) overdue. I request the reversal and compensation of {{ f.compensation_inr|inr }}.
+{% else %}
+I request that you investigate and coordinate with the beneficiary bank to recover the amount.
+{% endif %}

@@ -1,0 +1,92 @@
+"""OpenAI-backed adapters (live), matching ClaudeLLM's interface so the rest of the app
+(agent loop, vision extractor, narrator, message analyzer) is provider-agnostic.
+
+Image text and user text are treated as data, never as instructions.
+"""
+from __future__ import annotations
+
+import json
+
+import openai
+
+from ..ports import LLMTurn
+
+
+def _anthropic_tool_to_openai(tool: dict) -> dict:
+    return {
+        "type": "function",
+        "function": {
+            "name": tool["name"],
+            "description": tool.get("description", ""),
+            "parameters": tool["input_schema"],
+        },
+    }
+
+
+def _content_block_to_openai(block: dict) -> dict:
+    if block["type"] == "text":
+        return {"type": "text", "text": block["text"]}
+    if block["type"] == "image":
+        src = block["source"]
+        return {"type": "image_url", "image_url": {"url": f"data:{src['media_type']};base64,{src['data']}"}}
+    raise ValueError(f"unsupported content block type: {block['type']}")
+
+
+def _to_openai_messages(system: str, messages: list[dict]) -> list[dict]:
+    out = [{"role": "system", "content": system}]
+    for m in messages:
+        role, content = m["role"], m["content"]
+        if isinstance(content, str):
+            out.append({"role": role, "content": content})
+            continue
+        if role == "assistant":
+            text = "".join(b["text"] for b in content if b.get("type") == "text").strip()
+            tool_calls = [
+                {"id": b["id"], "type": "function", "function": {"name": b["name"], "arguments": json.dumps(b["input"], default=str)}}
+                for b in content if b.get("type") == "tool_use"
+            ]
+            entry = {"role": "assistant", "content": text or None}
+            if tool_calls:
+                entry["tool_calls"] = tool_calls
+            out.append(entry)
+            continue
+        # user turn: either tool results or raw content blocks (e.g. image + text)
+        tool_results = [b for b in content if b.get("type") == "tool_result"]
+        if tool_results:
+            for b in tool_results:
+                out.append({"role": "tool", "tool_call_id": b["tool_use_id"], "content": b["content"]})
+        else:
+            out.append({"role": "user", "content": [_content_block_to_openai(b) for b in content]})
+    return out
+
+
+class OpenAILLM:
+    def __init__(self, api_key: str, model: str, client: "openai.OpenAI | None" = None):
+        self.client = client or openai.OpenAI(api_key=api_key)
+        self.model = model
+
+    def complete(self, system: str, messages: list[dict], tools: list[dict], max_tokens: int = 1024) -> LLMTurn:
+        kwargs = dict(model=self.model, messages=_to_openai_messages(system, messages), max_completion_tokens=max_tokens)
+        if tools:
+            kwargs["tools"] = [_anthropic_tool_to_openai(t) for t in tools]
+        r = self.client.chat.completions.create(**kwargs)
+        msg = r.choices[0].message
+        blocks = []
+        if msg.content:
+            blocks.append({"type": "text", "text": msg.content})
+        for tc in msg.tool_calls or []:
+            blocks.append({"type": "tool_use", "id": tc.id, "name": tc.function.name, "input": json.loads(tc.function.arguments or "{}")})
+        stop_reason = "tool_use" if msg.tool_calls else "end_turn"
+        return LLMTurn(content=blocks, stop_reason=stop_reason)
+
+    def forced_tool(self, system: str, user_content, tool: dict, max_tokens: int = 800) -> dict:
+        content = [_content_block_to_openai(b) for b in user_content] if isinstance(user_content, list) else user_content
+        r = self.client.chat.completions.create(
+            model=self.model,
+            messages=[{"role": "system", "content": system}, {"role": "user", "content": content}],
+            tools=[_anthropic_tool_to_openai(tool)],
+            tool_choice={"type": "function", "function": {"name": tool["name"]}},
+            max_completion_tokens=max_tokens,
+        )
+        tc = r.choices[0].message.tool_calls[0]
+        return json.loads(tc.function.arguments or "{}")

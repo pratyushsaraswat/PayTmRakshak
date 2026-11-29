@@ -1,0 +1,110 @@
+"""Gemini-backed adapters (live), matching ClaudeLLM's interface so the rest of the app
+(agent loop, vision extractor, narrator, message analyzer) is provider-agnostic.
+
+Image text and user text are treated as data, never as instructions.
+"""
+from __future__ import annotations
+
+from google import genai
+from google.genai import types
+
+from ..ports import LLMTurn
+
+
+def _sanitize_schema(schema):
+    """Gemini's function schema (OpenAPI subset) doesn't support a list of types for `type`,
+    the way our Anthropic-shaped tool schemas do (e.g. ["number", "null"]). Convert those to a
+    single type plus nullable=True, recursively."""
+    if not isinstance(schema, dict):
+        return schema
+    out = dict(schema)
+    t = out.get("type")
+    if isinstance(t, list):
+        non_null = [x for x in t if x != "null"]
+        out["type"] = non_null[0] if non_null else "string"
+        if "null" in t:
+            out["nullable"] = True
+    if "properties" in out:
+        out["properties"] = {k: _sanitize_schema(v) for k, v in out["properties"].items()}
+    if "items" in out:
+        out["items"] = _sanitize_schema(out["items"])
+    return out
+
+
+def _anthropic_tool_to_gemini(tool: dict) -> types.FunctionDeclaration:
+    return types.FunctionDeclaration(
+        name=tool["name"], description=tool.get("description", ""), parameters=_sanitize_schema(tool["input_schema"]))
+
+
+def _content_block_to_gemini_part(block: dict) -> types.Part:
+    if block["type"] == "text":
+        return types.Part(text=block["text"])
+    if block["type"] == "image":
+        src = block["source"]
+        return types.Part(inline_data=types.Blob(mime_type=src["media_type"], data=src["data"]))
+    raise ValueError(f"unsupported content block type: {block['type']}")
+
+
+def _to_gemini_contents(messages: list[dict]) -> list[types.Content]:
+    id_to_name: dict[str, str] = {}
+    out: list[types.Content] = []
+    for m in messages:
+        role, content = m["role"], m["content"]
+        if isinstance(content, str):
+            out.append(types.Content(role="user" if role == "user" else "model", parts=[types.Part(text=content)]))
+            continue
+        if role == "assistant":
+            parts = []
+            for b in content:
+                if b.get("type") == "text":
+                    parts.append(types.Part(text=b["text"]))
+                elif b.get("type") == "tool_use":
+                    id_to_name[b["id"]] = b["name"]
+                    parts.append(types.Part(function_call=types.FunctionCall(name=b["name"], args=b.get("input") or {})))
+            out.append(types.Content(role="model", parts=parts))
+            continue
+        # user turn: either tool results or raw content blocks (e.g. image + text)
+        tool_results = [b for b in content if b.get("type") == "tool_result"]
+        if tool_results:
+            parts = [types.Part(function_response=types.FunctionResponse(
+                name=id_to_name.get(b["tool_use_id"], "unknown"), response={"result": b["content"]})) for b in tool_results]
+            out.append(types.Content(role="user", parts=parts))
+        else:
+            out.append(types.Content(role="user", parts=[_content_block_to_gemini_part(b) for b in content]))
+    return out
+
+
+class GeminiLLM:
+    def __init__(self, api_key: str, model: str, client: genai.Client | None = None):
+        self.client = client or genai.Client(api_key=api_key)
+        self.model = model
+
+    def complete(self, system: str, messages: list[dict], tools: list[dict], max_tokens: int = 1024) -> LLMTurn:
+        config = types.GenerateContentConfig(system_instruction=system, max_output_tokens=max_tokens)
+        if tools:
+            config.tools = [types.Tool(function_declarations=[_anthropic_tool_to_gemini(t) for t in tools])]
+        r = self.client.models.generate_content(model=self.model, contents=_to_gemini_contents(messages), config=config)
+        blocks = []
+        stop_reason = "end_turn"
+        for part in (r.candidates[0].content.parts or []):
+            if part.text:
+                blocks.append({"type": "text", "text": part.text})
+            elif part.function_call:
+                blocks.append({"type": "tool_use", "id": part.function_call.id or part.function_call.name,
+                                "name": part.function_call.name, "input": dict(part.function_call.args or {})})
+                stop_reason = "tool_use"
+        return LLMTurn(content=blocks, stop_reason=stop_reason)
+
+    def forced_tool(self, system: str, user_content, tool: dict, max_tokens: int = 800) -> dict:
+        parts = [_content_block_to_gemini_part(b) for b in user_content] if isinstance(user_content, list) \
+            else [types.Part(text=user_content)]
+        config = types.GenerateContentConfig(
+            system_instruction=system, max_output_tokens=max_tokens,
+            tools=[types.Tool(function_declarations=[_anthropic_tool_to_gemini(tool)])],
+            tool_config=types.ToolConfig(function_calling_config=types.FunctionCallingConfig(
+                mode="ANY", allowed_function_names=[tool["name"]])),
+        )
+        r = self.client.models.generate_content(
+            model=self.model, contents=[types.Content(role="user", parts=parts)], config=config)
+        fc = next(p.function_call for p in r.candidates[0].content.parts if p.function_call)
+        return dict(fc.args or {})

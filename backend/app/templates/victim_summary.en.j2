@@ -1,0 +1,11 @@
+Your case summary ({{ f.case_id }})
+- {{ f.amount_inr|inr }} was paid on {{ f.txn_time|dtfmt }} to {{ f.payee_vpa }} (UTR {{ f.utr }}).
+{% if f.case_type == "FRAUD" %}
+- Rakshak has prepared your bank complaint, your 1930 / cybercrime.gov.in script and your NPCI escalation.
+- Next step: call {{ process.helpline }} now and read the script. Then enter the acknowledgement number in your case.
+- Your bank should credit an unauthorised amount within {{ reversal_days }} working days of your complaint. Rakshak will remind you.
+{% else %}
+- Rakshak has prepared your payment-issue ticket.
+- The refund was due by {{ f.due_on|dfmt }}. Compensation of {{ f.compensation_inr|inr }} is claimed for {{ f.days_late }} day(s) of delay.
+- Next step: raise the ticket in the Paytm app and enter the complaint number in your case.
+{% endif %}

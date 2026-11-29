@@ -1,0 +1,106 @@
+import { useCallback, useEffect, useState } from "react";
+import { api, errorText } from "./api";
+import { dict } from "./i18n";
+import Admin from "./screens/Admin";
+import Audit from "./screens/Audit";
+import Chat from "./screens/Chat";
+import Check from "./screens/Check";
+import Complaints from "./screens/Complaints";
+import Evidence from "./screens/Evidence";
+import Tracker from "./screens/Tracker";
+import type { CaseType, CaseView, Lang, PublicConfig } from "./types";
+import { Badge, Button, Card, ErrorBox, SandboxNote } from "./ui";
+
+type Tab = "chat" | "evidence" | "complaints" | "tracker" | "audit";
+
+function useHash(): [string, (h: string) => void] {
+  const [h, setH] = useState(window.location.hash.replace("#", "") || "home");
+  useEffect(() => { const f = () => setH(window.location.hash.replace("#", "") || "home"); window.addEventListener("hashchange", f); return () => window.removeEventListener("hashchange", f); }, []);
+  return [h, (x) => { window.location.hash = x; }];
+}
+
+export default function App() {
+  const [view, go] = useHash();
+  const [lang, setLang] = useState<Lang>((localStorage.getItem("rakshak.lang") as Lang) || "en");
+  const [cfg, setCfg] = useState<PublicConfig | null>(null);
+  const [c, setC] = useState<CaseView | null>(null);
+  const [tab, setTab] = useState<Tab>("chat");
+  const [err, setErr] = useState<string | null>(null);
+  const t = dict[lang];
+
+  useEffect(() => { api.config().then(setCfg).catch((e) => setErr(errorText(e))); }, []);
+  useEffect(() => { localStorage.setItem("rakshak.lang", lang); }, [lang]);
+  useEffect(() => {
+    const id = localStorage.getItem("rakshak.case");
+    if (id && !c) api.getCase(id).then(setC).catch(() => localStorage.removeItem("rakshak.case"));
+  }, [c]);
+
+  const start = useCallback(async (type: CaseType) => {
+    setErr(null);
+    try {
+      const nc = await api.newCase(lang, type);
+      localStorage.setItem("rakshak.case", nc.id); setC(nc); setTab("chat"); go("case");
+    } catch (e) { setErr(errorText(e)); }
+  }, [lang, go]);
+
+  const tabs: [Tab, string][] = [["chat", t.chat], ["evidence", t.evidence], ["complaints", t.complaints], ["tracker", t.tracker], ["audit", t.audit]];
+  const clockOn = (c?.demo_clock_offset_hours ?? cfg?.demo_clock_offset_hours ?? 0) !== 0;
+
+  return (
+    <div className="mx-auto flex h-screen max-w-md flex-col bg-slate-50 shadow-xl">
+      <header className="flex items-center justify-between bg-[#002970] px-4 py-3 text-white">
+        <button onClick={() => go("home")} className="text-left"><div className="text-base font-bold">{t.appName}</div><div className="text-[11px] text-sky-200">{t.tagline}</div></button>
+        <div className="flex items-center gap-2">
+          <button onClick={() => setLang(lang === "en" ? "hi" : "en")} className="rounded-lg bg-white/15 px-2 py-1 text-xs font-semibold" aria-label={t.language}>{lang === "en" ? "हिं" : "EN"}</button>
+          <button onClick={() => go(view === "admin" ? "home" : "admin")} className="rounded-lg bg-white/15 px-2 py-1 text-xs">Admin</button>
+        </div>
+      </header>
+      {clockOn && <div className="bg-purple-600 px-3 py-1 text-center text-xs text-white">Demo clock is ahead by {c?.demo_clock_offset_hours ?? cfg?.demo_clock_offset_hours} hours</div>}
+
+      <main className="min-h-0 flex-1 overflow-y-auto">
+        {view === "admin" && <Admin />}
+        {view === "check" && <Check lang={lang} />}
+        {view === "home" && (
+          <div className="space-y-3 p-4">
+            <ErrorBox message={err} />
+            <Button className="w-full !py-4 text-left" onClick={() => void start("FRAUD")}><div className="text-base">🛡️ {t.homeFraud}</div><div className="text-xs font-normal opacity-80">{t.homeFraudSub}</div></Button>
+            <Button className="w-full !py-4 text-left" onClick={() => void start("PAYMENT_ISSUE")}><div className="text-base">🔁 {t.homePay}</div><div className="text-xs font-normal opacity-80">{t.homePaySub}</div></Button>
+            <Button kind="ghost" className="w-full !py-4 text-left" onClick={() => go("check")}><div className="text-base">🔍 {t.homeCheck}</div><div className="text-xs font-normal text-slate-500">{t.homeCheckSub}</div></Button>
+            {c && <Button kind="ghost" className="w-full" onClick={() => go("case")}>Continue case {c.id}</Button>}
+            <Card className="space-y-1 text-xs text-slate-600">
+              <p className="font-semibold text-slate-800">What is live and what is not</p>
+              <div className="flex flex-wrap gap-1">
+                {cfg && Object.entries(cfg.live).map(([k, v]) => <Badge key={k} tone={v ? "green" : "amber"}>{k.replace(/_/g, " ")}: {v ? "live" : "off"}</Badge>)}
+              </div>
+              {cfg && <SandboxNote>{cfg.sandbox_notice}</SandboxNote>}
+            </Card>
+          </div>
+        )}
+        {view === "case" && !c && <div className="p-4"><Button onClick={() => go("home")}>{t.newCase}</Button></div>}
+        {view === "case" && c && (
+          <div className="flex h-full flex-col">
+            <nav className="flex shrink-0 overflow-x-auto border-b border-slate-200 bg-white text-sm">
+              {tabs.map(([k, label]) => (
+                <button key={k} onClick={() => setTab(k)} className={`flex-1 whitespace-nowrap px-3 py-2 ${tab === k ? "border-b-2 border-[#002970] font-semibold text-[#002970]" : "text-slate-500"}`}>{label}</button>))}
+            </nav>
+            <div className="flex items-center gap-2 bg-slate-100 px-3 py-1 text-[11px] text-slate-600">
+              <Badge tone="blue">{c.case_type === "FRAUD" ? "Fraud" : "Payment issue"}</Badge><span>Case {c.id}</span><Badge>{c.state}</Badge>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {tab === "chat" && <Chat c={c} lang={lang} onCase={setC} />}
+              {tab === "evidence" && <Evidence c={c} lang={lang} onCase={setC} />}
+              {tab === "complaints" && <Complaints c={c} lang={lang} onCase={setC} />}
+              {tab === "tracker" && <Tracker c={c} lang={lang} onCase={setC} />}
+              {tab === "audit" && <Audit c={c} />}
+            </div>
+          </div>
+        )}
+      </main>
+      <nav className="grid shrink-0 grid-cols-3 border-t border-slate-200 bg-white text-center text-xs">
+        <button className="py-2" onClick={() => go("home")}>🏠<div>Home</div></button>
+        <button className="py-2" onClick={() => go("check")}>🔍<div>{t.check}</div></button>
+        <button className="py-2" onClick={() => go(c ? "case" : "home")}>📋<div>My case</div></button>
+      </nav>
+    </div>
+  );
+}

@@ -1,0 +1,54 @@
+policies:
+  - key: approvals
+    version: 1
+    source_url: null
+    note: Team-chosen operating thresholds (not regulatory). Tune after pilot data.
+    value:
+      high_value_threshold_inr: 50000
+      min_field_confidence: 0.85
+      duplicate_window_minutes: 15
+
+  - key: fraud_process
+    version: 1
+    source_url: https://cybercrime.gov.in/
+    note: >
+      The 'golden hour' is guidance from cyber police and I4C material, not a statutory limit.
+      The ombudsman wait of 30 days is from RB-IOS 2021; RB-IOS 2026 (in force 1 July 2026) must be re-checked.
+    value:
+      golden_hour_minutes: 60
+      bank_ack_followup_hours: 24
+      ombudsman_wait_days: 30
+      helpline: "1930"
+      portal: "https://cybercrime.gov.in/"
+
+  - key: registry
+    version: 1
+    source_url: null
+    note: Public warnings need several independent verified reporters. 'confirmed' is only ever set by a human reviewer.
+    value:
+      min_distinct_reporters_for_warning: 3
+      window_days: 90
+
+  - key: trust_scoring
+    version: 1
+    source_url: null
+    note: Weights are risk points. Hard blocks always force red. Absence of evidence never produces green certainty.
+    value:
+      bands:
+        red_at: 60
+        yellow_at: 25
+      signals:
+        registry_reported: {weight: 50}
+        registry_confirmed: {hard_block: true}
+        malformed_vpa: {weight: 40}
+        unknown_handle: {weight: 15}
+        asks_to_approve_to_receive: {hard_block: true}
+        cashback_or_lottery: {weight: 35}
+        urgency: {weight: 15}
+        fake_kyc_or_authority: {weight: 35}
+        remote_access_app: {weight: 45}
+        collect_request: {weight: 10}
+        link_flagged_unsafe: {weight: 60}
+        shop_no_listing: {weight: 10}
+        shop_listing_found: {weight: -15}
+        web_scam_mentions: {weight: 25}
