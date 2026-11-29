@@ -7,3 +7,5 @@ backend/rakshak.db
 backend/storage/*
 !backend/storage/.gitkeep
 .env
+.venv/
+*.egg-info/
