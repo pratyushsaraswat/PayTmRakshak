@@ -17,9 +17,13 @@ from . import clock
 from .config import get_settings
 from .core import agent, case_service, events, evidence_service, handoff, registry, scheduler, states, tools, trust, validators
 from .db import create_all, make_engine, make_session_factory
+from .logging_conf import configure_logging, get_logger
 from .models import Approval, Case, Complaint, Deadline, Evidence
 from .ports import Services
 from .services import build_services
+
+configure_logging()
+log = get_logger("api")
 
 MAX_UPLOAD = 8 * 1024 * 1024
 
@@ -200,6 +204,7 @@ def create_app(session_factory=None, services: Services | None = None, start_sch
             case = case_service.create_case(db, language=body.language, case_type=body.case_type, reporter_id=body.reporter_id or "anon-" + os.urandom(6).hex())
         except ValueError:
             raise HTTPException(422, "case_type must be FRAUD or PAYMENT_ISSUE")
+        log.info("case=%s created (type=%s, language=%s)", case.id, case.case_type, case.language)
         return case_view(db, case)
 
     @app.get("/cases/{case_id}")
@@ -212,8 +217,10 @@ def create_app(session_factory=None, services: Services | None = None, start_sch
         need_ai("The AI agent")
         if case.state in ("RESOLVED", "ESCALATED"):
             raise HTTPException(409, f"case is {case.state}")
+        log.info("case=%s POST /messages: %r", case.id, body.text[:200])
         case_service.add_message(db, case.id, "user", body.text)
         reply = agent.run_agent(db, case, svc)
+        log.info("case=%s reply: %r", case.id, reply.text[:200])
         return {"reply": reply.text, "tool_events": reply.tool_events, "case": case_view(db, case)}
 
     # ------------------------------------------------------------ evidence
@@ -227,10 +234,13 @@ def create_app(session_factory=None, services: Services | None = None, start_sch
         data = await file.read()
         if not data or len(data) > MAX_UPLOAD:
             raise HTTPException(413, "File is empty or larger than 8 MB")
+        log.info("case=%s POST /evidence: %s (%d bytes, %s)", case.id, file.filename, len(data), file.content_type)
         try:
             ev = evidence_service.ingest_screenshot(db, case, svc.extractor, data, file.content_type, file.filename)
         except Exception as exc:  # noqa: BLE001
+            log.exception("case=%s screenshot read failed", case.id)
             raise HTTPException(502, f"Could not read the screenshot ({type(exc).__name__}). Please try again or enter the details by hand.")
+        log.info("case=%s evidence=%s extracted, issues=%s", case.id, ev.id, ev.issues)
         return {"evidence_id": ev.id, "issues": ev.issues, "case": case_view(db, case)}
 
     @app.get("/cases/{case_id}/evidence/{evidence_id}/image")
@@ -261,6 +271,7 @@ def create_app(session_factory=None, services: Services | None = None, start_sch
             evidence_service.confirm(db, case, ev, body.values)
         except evidence_service.EvidenceInvalid as exc:
             raise HTTPException(422, {"issues": [i.__dict__ for i in exc.issues]})
+        log.info("case=%s evidence=%s confirmed -> state=%s", case.id, evidence_id, case.state)
         return case_view(db, case)
 
     # ------------------------------------------------------------ approvals, complaints
@@ -341,7 +352,10 @@ def create_app(session_factory=None, services: Services | None = None, start_sch
     def check(body: CheckIn, db: Session = Depends(get_db)):
         if not any([(body.upi_id or "").strip(), (body.message or "").strip(), (body.shop_name or "").strip()]):
             raise HTTPException(422, "Give a UPI ID, a message or a shop name")
-        return trust.run_check(db, svc, upi_id=body.upi_id, message=body.message, shop_name=body.shop_name, location_hint=body.location_hint)
+        log.info("POST /check upi_id=%r shop_name=%r message_len=%d", body.upi_id, body.shop_name, len(body.message or ""))
+        out = trust.run_check(db, svc, upi_id=body.upi_id, message=body.message, shop_name=body.shop_name, location_hint=body.location_hint)
+        log.info("/check -> band=%s score=%s", out.get("band"), out.get("score"))
+        return out
 
     @app.get("/registry/{vpa:path}")
     def registry_lookup(vpa: str, db: Session = Depends(get_db)):

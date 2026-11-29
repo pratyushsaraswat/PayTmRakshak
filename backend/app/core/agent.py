@@ -6,9 +6,12 @@ from dataclasses import dataclass, field
 
 from sqlalchemy.orm import Session
 
+from ..logging_conf import get_logger
 from ..models import Case
 from ..ports import Services
 from . import case_service, tools
+
+log = get_logger("agent")
 
 MAX_STEPS = 6
 
@@ -76,26 +79,34 @@ def run_agent(db: Session, case: Case, services: Services) -> AgentReply:
         raise AgentUnavailable(
             "The AI agent needs an LLM key on the server: set ANTHROPIC_API_KEY, OPENAI_API_KEY, or GEMINI_API_KEY."
         )
+    log.info("run_agent case=%s state=%s type=%s step_budget=%d", case.id, case.state, case.case_type, MAX_STEPS)
     ctx = tools.ToolContext(db=db, case=case, services=services)
     system = SYSTEM_PROMPT.format(language="Hindi" if case.language == "hi" else "English", snapshot=_snapshot(db, case))
     messages = _history(db, case)
     shown: list[dict] = []
     text = ""
-    for _ in range(MAX_STEPS):
+    for step in range(1, MAX_STEPS + 1):
+        log.info("case=%s step=%d/%d: asking LLM (history=%d messages)", case.id, step, MAX_STEPS, len(messages))
         turn = services.llm.complete(system, messages, tools.TOOL_SCHEMAS)
         uses = [b for b in turn.content if b.get("type") == "tool_use"]
         text = "".join(b["text"] for b in turn.content if b.get("type") == "text").strip()
         if not uses:
+            log.info("case=%s step=%d: LLM replied with text only, loop ends", case.id, step)
             break
+        for u in uses:
+            log.info("case=%s step=%d: LLM chose tool %s(%s)", case.id, step, u["name"], u.get("input") or {})
         messages.append({"role": "assistant", "content": turn.content})
         results = []
         for u in uses:
             res = tools.execute(ctx, u["name"], u.get("input") or {})
+            log.info("case=%s step=%d: tool %s -> ok=%s blocked=%s new_state=%s", case.id, step, u["name"], res.get("ok"), res.get("blocked", False), case.state)
             shown.append({"tool": u["name"], "args": u.get("input") or {}, "ok": res.get("ok"), "blocked": res.get("blocked", False), "state": case.state})
             results.append({"type": "tool_result", "tool_use_id": u["id"], "content": json.dumps(res, default=str, ensure_ascii=False)})
         messages.append({"role": "user", "content": results})
     else:
+        log.warning("case=%s hit step budget (%d) without a final text reply", case.id, MAX_STEPS)
         text = text or ("Maine kaam kar liya hai. Aage badhne ke liye ek baar status dekhiye." if case.language == "hi" else "I've made progress; please check the case status for the next step.")
     text = text or "..."
+    log.info("case=%s run_agent done: %d tool call(s), reply length=%d", case.id, len(shown), len(text))
     case_service.add_message(db, case.id, "assistant", text)
     return AgentReply(text=text, tool_events=shown)

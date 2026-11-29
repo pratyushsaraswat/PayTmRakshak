@@ -12,9 +12,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import clock
+from ..logging_conf import get_logger
 from ..models import Approval, Case, Deadline
 from ..ports import Services
 from . import case_service, complaints, deadlines, events, facts, handoff, payment_issue, policy
+
+log = get_logger("tools")
 
 TERMINAL = {"RESOLVED", "ESCALATED"}
 
@@ -124,10 +127,12 @@ def execute(ctx: ToolContext, name: str, args: dict | None) -> dict:
     elif "states" in rule and case.state not in rule["states"]:
         reason = f"{name} is not allowed while the case is {case.state}"
     if reason:
+        log.warning("case=%s tool BLOCKED: %s(%s) in state=%s reason=%r", case.id, name, args, case.state, reason)
         events.append_event(ctx.db, case.id, "tool_blocked", {"tool": name, "args": args, "reason": reason, "state": case.state}, actor=ctx.actor)
         return {"ok": False, "blocked": True, "reason": reason, "state": case.state, "hint": HINTS.get((name, case.state), "")}
     result = HANDLERS[name](ctx, args)
     result.setdefault("state", case.state)
+    log.info("case=%s tool allowed: %s(%s) -> ok=%s", case.id, name, args, result.get("ok"))
     if rule.get("log", True):
         events.append_event(ctx.db, case.id, "tool_call", {"tool": name, "args": args, "ok": result.get("ok"), "result_keys": sorted(result)}, actor=ctx.actor)
     return result

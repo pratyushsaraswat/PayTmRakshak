@@ -8,7 +8,10 @@ from __future__ import annotations
 from google import genai
 from google.genai import types
 
+from ..logging_conf import get_logger
 from ..ports import LLMTurn
+
+log = get_logger("llm.gemini")
 
 
 def _sanitize_schema(schema):
@@ -80,6 +83,9 @@ class GeminiLLM:
         self.model = model
 
     def complete(self, system: str, messages: list[dict], tools: list[dict], max_tokens: int = 1024) -> LLMTurn:
+        log.info("complete() -> model=%s messages=%d tools=%d", self.model, len(messages), len(tools))
+        log.debug("system prompt: %s", system)
+        log.debug("messages: %s", messages)
         config = types.GenerateContentConfig(system_instruction=system, max_output_tokens=max_tokens)
         if tools:
             config.tools = [types.Tool(function_declarations=[_anthropic_tool_to_gemini(t) for t in tools])]
@@ -93,9 +99,12 @@ class GeminiLLM:
                 blocks.append({"type": "tool_use", "id": part.function_call.id or part.function_call.name,
                                 "name": part.function_call.name, "input": dict(part.function_call.args or {})})
                 stop_reason = "tool_use"
+        log.info("complete() <- stop_reason=%s text_blocks=%d tool_calls=%s", stop_reason,
+                  sum(1 for b in blocks if b["type"] == "text"), [b["name"] for b in blocks if b["type"] == "tool_use"])
         return LLMTurn(content=blocks, stop_reason=stop_reason)
 
     def forced_tool(self, system: str, user_content, tool: dict, max_tokens: int = 800) -> dict:
+        log.info("forced_tool(%s) -> model=%s", tool["name"], self.model)
         parts = [_content_block_to_gemini_part(b) for b in user_content] if isinstance(user_content, list) \
             else [types.Part(text=user_content)]
         config = types.GenerateContentConfig(
@@ -107,4 +116,6 @@ class GeminiLLM:
         r = self.client.models.generate_content(
             model=self.model, contents=[types.Content(role="user", parts=parts)], config=config)
         fc = next(p.function_call for p in r.candidates[0].content.parts if p.function_call)
-        return dict(fc.args or {})
+        out = dict(fc.args or {})
+        log.info("forced_tool(%s) <- %s", tool["name"], out)
+        return out

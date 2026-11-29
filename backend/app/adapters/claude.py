@@ -6,7 +6,10 @@ import json
 
 import anthropic
 
+from ..logging_conf import get_logger
 from ..ports import LLMTurn
+
+log = get_logger("llm.anthropic")
 
 EXTRACT_TOOL = {
     "name": "record_payment_evidence",
@@ -66,6 +69,9 @@ class ClaudeLLM:
         self.model = model
 
     def complete(self, system: str, messages: list[dict], tools: list[dict], max_tokens: int = 1024) -> LLMTurn:
+        log.info("complete() -> model=%s messages=%d tools=%d", self.model, len(messages), len(tools))
+        log.debug("system prompt: %s", system)
+        log.debug("messages: %s", messages)
         kwargs = dict(model=self.model, system=system, messages=messages, max_tokens=max_tokens)
         if tools:
             kwargs["tools"] = tools
@@ -76,14 +82,19 @@ class ClaudeLLM:
                 blocks.append({"type": "text", "text": b.text})
             elif b.type == "tool_use":
                 blocks.append({"type": "tool_use", "id": b.id, "name": b.name, "input": b.input})
+        log.info("complete() <- stop_reason=%s text_blocks=%d tool_calls=%s", r.stop_reason,
+                  sum(1 for b in blocks if b["type"] == "text"), [b["name"] for b in blocks if b["type"] == "tool_use"])
         return LLMTurn(content=blocks, stop_reason=r.stop_reason)
 
     def forced_tool(self, system: str, user_content, tool: dict, max_tokens: int = 800) -> dict:
+        log.info("forced_tool(%s) -> model=%s", tool["name"], self.model)
         r = self.client.messages.create(
             model=self.model, system=system, max_tokens=max_tokens, tools=[tool],
             tool_choice={"type": "tool", "name": tool["name"]}, messages=[{"role": "user", "content": user_content}],
         )
-        return next(b.input for b in r.content if b.type == "tool_use")
+        out = next(b.input for b in r.content if b.type == "tool_use")
+        log.info("forced_tool(%s) <- %s", tool["name"], out)
+        return out
 
 
 class ClaudeVisionExtractor:

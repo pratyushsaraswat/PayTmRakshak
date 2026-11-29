@@ -9,7 +9,10 @@ import json
 
 import openai
 
+from ..logging_conf import get_logger
 from ..ports import LLMTurn
+
+log = get_logger("llm.openai")
 
 
 def _anthropic_tool_to_openai(tool: dict) -> dict:
@@ -66,6 +69,9 @@ class OpenAILLM:
         self.model = model
 
     def complete(self, system: str, messages: list[dict], tools: list[dict], max_tokens: int = 1024) -> LLMTurn:
+        log.info("complete() -> model=%s messages=%d tools=%d", self.model, len(messages), len(tools))
+        log.debug("system prompt: %s", system)
+        log.debug("messages: %s", messages)
         kwargs = dict(model=self.model, messages=_to_openai_messages(system, messages), max_completion_tokens=max_tokens)
         if tools:
             kwargs["tools"] = [_anthropic_tool_to_openai(t) for t in tools]
@@ -77,9 +83,12 @@ class OpenAILLM:
         for tc in msg.tool_calls or []:
             blocks.append({"type": "tool_use", "id": tc.id, "name": tc.function.name, "input": json.loads(tc.function.arguments or "{}")})
         stop_reason = "tool_use" if msg.tool_calls else "end_turn"
+        log.info("complete() <- stop_reason=%s text_blocks=%d tool_calls=%s", stop_reason,
+                  sum(1 for b in blocks if b["type"] == "text"), [b["name"] for b in blocks if b["type"] == "tool_use"])
         return LLMTurn(content=blocks, stop_reason=stop_reason)
 
     def forced_tool(self, system: str, user_content, tool: dict, max_tokens: int = 800) -> dict:
+        log.info("forced_tool(%s) -> model=%s", tool["name"], self.model)
         content = [_content_block_to_openai(b) for b in user_content] if isinstance(user_content, list) else user_content
         r = self.client.chat.completions.create(
             model=self.model,
@@ -89,4 +98,6 @@ class OpenAILLM:
             max_completion_tokens=max_tokens,
         )
         tc = r.choices[0].message.tool_calls[0]
-        return json.loads(tc.function.arguments or "{}")
+        out = json.loads(tc.function.arguments or "{}")
+        log.info("forced_tool(%s) <- %s", tool["name"], out)
+        return out
