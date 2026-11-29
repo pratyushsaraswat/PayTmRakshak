@@ -12,7 +12,7 @@ const en = {
   call1930: "Call 1930 now", talkPerson: "Talk to a person", refundArrived: "My refund arrived",
   check: "Check", upiId: "UPI ID", message: "Message you received", shop: "Shop name (optional)",
   sandbox: "Sandbox", back: "Back", notChecked: "Not checked", language: "Language",
-  loading: "Working…", newCase: "Start a new case", soundOn: "Sound on", soundOff: "Sound off",
+  loading: "Working…", newCase: "Start a new case",
 };
 const hi: typeof en = {
   appName: "Paytm रक्षक", tagline: "आपका UPI सुरक्षा साथी",
@@ -26,7 +26,7 @@ const hi: typeof en = {
   call1930: "अभी 1930 पर कॉल करें", talkPerson: "किसी व्यक्ति से बात करें", refundArrived: "मेरा रिफंड आ गया",
   check: "जाँचें", upiId: "UPI ID", message: "आपको मिला मैसेज", shop: "दुकान का नाम (वैकल्पिक)",
   sandbox: "सैंडबॉक्स", back: "वापस", notChecked: "जाँच नहीं हो सकी", language: "भाषा",
-  loading: "काम चल रहा है…", newCase: "नया केस शुरू करें", soundOn: "आवाज़ चालू", soundOff: "आवाज़ बंद",
+  loading: "काम चल रहा है…", newCase: "नया केस शुरू करें",
 };
 
 export type Dict = typeof en;
