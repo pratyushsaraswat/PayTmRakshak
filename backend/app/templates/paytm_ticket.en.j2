@@ -11,13 +11,18 @@ TRANSACTION IN DISPUTE
 - Date and time: {{ f.txn_time|dtfmt }}
 - Paid to UPI ID: {{ f.payee_vpa }}
 {% if f.other_utr %}
-- Related successful payment (same amount and payee): UTR {{ f.other_utr }}
+- Related payment (same amount and payee): UTR {{ f.other_utr }}
 {% endif %}
 
 WHAT HAPPENED
 {{ narrative }}
 
 REQUEST
+{% if f.days_late > 0 %}
 Under RBI's turnaround-time framework for failed transactions ({{ tat_source }}), the reversal was due by {{ f.due_on|dfmt }}. It is {{ f.days_late }} day(s) overdue.
 Please reverse {{ f.amount_inr|inr }} to my account and pay the compensation of {{ f.compensation_inr|inr }} ({{ per_day|inr }} per day of delay).
+{% else %}
+Under RBI's turnaround-time framework for failed transactions ({{ tat_source }}), the reversal is due by {{ f.due_on|dfmt }}.
+Please reverse {{ f.amount_inr|inr }} to my account by then. If it is late, compensation of {{ per_day|inr }} per day of delay applies.
+{% endif %}
 Please give me a complaint reference number.

@@ -82,8 +82,17 @@ def validate_values(db: Session, values: dict) -> ValidationResult:
         except (TypeError, ValueError):
             res.issues.append(Issue("amount_inr", "invalid", "Amount must be a number"))
     ts = values.get("timestamp_iso")
-    if ts not in (None, "") and parse_timestamp(str(ts)) is None:
-        res.issues.append(Issue("timestamp_iso", "invalid", "Time must be an ISO date-time"))
+    if ts not in (None, ""):
+        when = parse_timestamp(str(ts))
+        if when is None:
+            res.issues.append(Issue("timestamp_iso", "invalid", "Time must be an ISO date-time"))
+        else:
+            from .. import clock
+            now_ist = clock.to_ist(clock.now_utc())
+            if when > now_ist + dt.timedelta(hours=1):
+                res.issues.append(Issue("timestamp_iso", "invalid", "This date is in the future. Please check the date and year."))
+            elif when < now_ist - dt.timedelta(days=180):
+                res.issues.append(Issue("timestamp_iso", "invalid", "This payment is more than 6 months old. Please check the year on the screenshot."))
     return res
 
 

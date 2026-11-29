@@ -42,7 +42,9 @@ function ValuesForm({ initial, ev, busy, onSubmit, cta }: {
   );
 }
 
-export default function Evidence({ c, lang, onCase }: { c: CaseView; lang: Lang; onCase: (c: CaseView) => void }) {
+export default function Evidence({ c, lang, onCase, onContinue }: {
+  c: CaseView; lang: Lang; onCase: (c: CaseView) => void; onContinue?: () => void;
+}) {
   const t = dict[lang];
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -73,6 +75,12 @@ export default function Evidence({ c, lang, onCase }: { c: CaseView; lang: Lang;
       </div>
       <ErrorBox message={err} />
       {busy && <p className="text-xs text-slate-500">{t.loading}</p>}
+      {onContinue && c.state === "EVIDENCE_VERIFIED" && c.evidence.some((e) => e.confirmed) && (
+        <div className="flex items-center justify-between gap-2 rounded-2xl bg-emerald-50 p-3 text-sm text-emerald-900 ring-1 ring-emerald-200">
+          <span className="font-semibold">{t.evConfirmed}</span>
+          <Button kind="ok" onClick={onContinue}>{t.goToChat}</Button>
+        </div>
+      )}
 
       {showManual && (
         <Card>

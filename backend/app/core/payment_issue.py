@@ -89,6 +89,6 @@ def evaluate_tat(tat_policy: dict, scenario: str, txn_time: dt.datetime, as_of: 
         due_on=due,
         days_late=late,
         compensation_inr=float(sc["compensation_per_day_inr"]) * late,
-        within_window=as_of <= due,
+        within_window=as_of <= due or late == 0,
         day_counting=mode,
     )

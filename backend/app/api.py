@@ -228,7 +228,14 @@ def create_app(session_factory=None, services: Services | None = None, start_sch
             raise HTTPException(409, f"case is {case.state}")
         log.info("case=%s POST /messages: %r", case.id, body.text[:200])
         case_service.add_message(db, case.id, "user", body.text)
-        reply = agent.run_agent(db, case, svc)
+        try:
+            reply = agent.run_agent(db, case, svc)
+        except agent.AgentUnavailable:
+            raise
+        except Exception as exc:  # noqa: BLE001  LLM overload / bad tool args must not look like 'server down'
+            log.exception("case=%s agent failed", case.id)
+            db.rollback()
+            raise HTTPException(503, f"The AI assistant is busy right now ({type(exc).__name__}). Please press Send again in a few seconds.")
         log.info("case=%s reply: %r", case.id, reply.text[:200])
         return {"reply": reply.text, "tool_events": reply.tool_events, "case": case_view(db, case)}
 

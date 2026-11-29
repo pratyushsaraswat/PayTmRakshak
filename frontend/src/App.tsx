@@ -119,7 +119,7 @@ export default function App() {
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto">
               {tab === "chat" && <Chat c={c} lang={lang} onCase={setC} />}
-              {tab === "evidence" && <Evidence c={c} lang={lang} onCase={setC} />}
+              {tab === "evidence" && <Evidence c={c} lang={lang} onCase={setC} onContinue={() => setTab("chat")} />}
               {tab === "complaints" && <Complaints c={c} lang={lang} onCase={setC} />}
               {tab === "tracker" && <Tracker c={c} lang={lang} onCase={setC} />}
               {tab === "audit" && <Audit c={c} />}

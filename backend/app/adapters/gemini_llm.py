@@ -13,6 +13,20 @@ from ..ports import LLMTurn
 
 log = get_logger("llm.gemini")
 
+# Function calling only exists on v1beta; newer google-genai SDKs default to v1 and every tool call fails with 400.
+API_VERSION = "v1beta"
+
+
+def _thinking_off(model: str, *, agent: bool = False) -> types.ThinkingConfig | None:
+    """Thinking spends the small output budgets used here and the reply comes back empty or as MALFORMED_FUNCTION_CALL.
+    2.5 flash accepts a zero budget. Gemini 3 takes a level instead; the agent loop keeps the default there, because
+    'minimal' made it skip tool calls. 2.5 pro cannot turn thinking down."""
+    if "2.5-flash" in model:
+        return types.ThinkingConfig(thinking_budget=0)
+    if "gemini-3" in model and not agent:
+        return types.ThinkingConfig(thinking_level="minimal")
+    return None
+
 
 def _sanitize_schema(schema):
     """Gemini's function schema (OpenAPI subset) doesn't support a list of types for `type`,
@@ -80,22 +94,35 @@ def _to_gemini_contents(messages: list[dict]) -> list[types.Content]:
     return out
 
 
+def _call(client, **kw):
+    import time
+    for attempt in range(4):
+        try:
+            return client.models.generate_content(**kw)
+        except Exception as exc:  # noqa: BLE001
+            if attempt == 3 or not any(s in str(exc) for s in ("503", "UNAVAILABLE", "overloaded", "429")):
+                raise
+            log.warning("gemini busy (%s), retry %d", str(exc)[:60], attempt + 1)
+            time.sleep(2 * (attempt + 1))
+
+
 class GeminiLLM:
     def __init__(self, api_key: str, model: str, client: genai.Client | None = None):
-        self.client = client or genai.Client(api_key=api_key)
+        self.client = client or genai.Client(api_key=api_key, http_options=types.HttpOptions(api_version=API_VERSION))
         self.model = model
 
     def complete(self, system: str, messages: list[dict], tools: list[dict], max_tokens: int = 1024) -> LLMTurn:
         log.info("complete() -> model=%s messages=%d tools=%d", self.model, len(messages), len(tools))
         log.debug("system prompt: %s", system)
         log.debug("messages: %s", messages)
-        config = types.GenerateContentConfig(system_instruction=system, max_output_tokens=max_tokens)
+        config = types.GenerateContentConfig(system_instruction=system, max_output_tokens=max_tokens,
+                                             thinking_config=_thinking_off(self.model, agent=True))
         if tools:
             config.tools = [types.Tool(function_declarations=[_anthropic_tool_to_gemini(t) for t in tools])]
-        r = self.client.models.generate_content(model=self.model, contents=_to_gemini_contents(messages), config=config)
+        r = _call(self.client, model=self.model, contents=_to_gemini_contents(messages), config=config)
         blocks = []
         stop_reason = "end_turn"
-        for part in (r.candidates[0].content.parts or []):
+        for part in ((r.candidates[0].content.parts if r.candidates and r.candidates[0].content else None) or []):
             if part.text:
                 blocks.append({"type": "text", "text": part.text})
             elif part.function_call:
@@ -112,13 +139,13 @@ class GeminiLLM:
         parts = [_content_block_to_gemini_part(b) for b in user_content] if isinstance(user_content, list) \
             else [types.Part(text=user_content)]
         config = types.GenerateContentConfig(
-            system_instruction=system, max_output_tokens=max_tokens,
+            system_instruction=system, max_output_tokens=max_tokens, thinking_config=_thinking_off(self.model),
             tools=[types.Tool(function_declarations=[_anthropic_tool_to_gemini(tool)])],
             tool_config=types.ToolConfig(function_calling_config=types.FunctionCallingConfig(
                 mode="ANY", allowed_function_names=[tool["name"]])),
         )
-        r = self.client.models.generate_content(
-            model=self.model, contents=[types.Content(role="user", parts=parts)], config=config)
+        r = _call(
+            self.client, model=self.model, contents=[types.Content(role="user", parts=parts)], config=config)
         fc = next(p.function_call for p in r.candidates[0].content.parts if p.function_call)
         out = dict(fc.args or {})
         log.info("forced_tool(%s) <- %s", tool["name"], out)

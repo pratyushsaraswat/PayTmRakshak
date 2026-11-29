@@ -20,9 +20,15 @@ export default function Chat({ c, lang, onCase }: { c: CaseView; lang: Lang; onC
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const endRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [c.messages.length, busy]);
+  useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [c.messages.length, busy, c.state]);
 
   const closed = c.state === "RESOLVED" || c.state === "ESCALATED";
+
+  // Confirming evidence happens on another tab and does not wake the agent, so offer one tap to carry on.
+  const lastUser = [...c.messages].reverse().find((m) => m.role === "user")?.text;
+  const alreadyNudged = lastUser === dict.en.continueMsg || lastUser === dict.hi.continueMsg;
+  const showContinue = !closed && !busy && c.state === "EVIDENCE_VERIFIED" && !alreadyNudged
+    && c.evidence.some((e) => e.confirmed) && !c.approvals.some((a) => a.status === "PENDING");
 
   async function send(msg: string) {
     if (!msg.trim() || busy) return;
@@ -120,6 +126,13 @@ export default function Chat({ c, lang, onCase }: { c: CaseView; lang: Lang; onC
                 {e.blocked ? "Blocked: " : ""}{TOOL_LABEL[e.tool] ?? e.tool}
               </Badge>
             ))}
+          </div>
+        )}
+        {showContinue && (
+          <div className="space-y-2 rounded-2xl bg-emerald-50 p-3 text-sm text-emerald-900 ring-1 ring-emerald-200">
+            <p className="font-semibold">{t.evConfirmed}</p>
+            <p>{c.case_type === "PAYMENT_ISSUE" ? t.continuePay : t.continueFraud}</p>
+            <Button kind="ok" onClick={() => void send(t.continueMsg)}>{t.continueBtn} →</Button>
           </div>
         )}
         <div ref={endRef} />

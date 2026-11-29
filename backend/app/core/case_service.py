@@ -59,6 +59,8 @@ def get_case(db: Session, case_id: str) -> Case:
 
 def set_details(db: Session, case: Case, updates: dict, actor: str) -> dict:
     clean = {k: v for k, v in updates.items() if k in ALLOWED_DETAIL_KEYS and v not in (None, "")}
+    if clean.get("issue_scenario") not in (None, "debited_not_credited", "debited_no_merchant_confirmation"):
+        clean.pop("issue_scenario")
     if "scam_type" in clean and clean["scam_type"] not in SCAM_TYPES:
         clean["scam_type"] = "other"
     if "case_type" in updates and updates["case_type"] in ("FRAUD", "PAYMENT_ISSUE") and case.state == "REPORTED":

@@ -13,6 +13,11 @@ const en = {
   check: "Check", upiId: "UPI ID", message: "Message you received", shop: "Shop name (optional)",
   sandbox: "Sandbox", back: "Back", notChecked: "Not checked", language: "Language",
   loading: "Working…", newCase: "Start a new case",
+  evConfirmed: "Screenshot confirmed ✓",
+  continuePay: "Uploaded every payment (both, for a double debit)? Then Rakshak will check the RBI refund deadline.",
+  continueFraud: "Rakshak will now take the next step on your case.",
+  continueBtn: "Continue", goToChat: "Continue in Help →",
+  continueMsg: "I have uploaded and confirmed my payment screenshot(s). Please continue.",
 };
 const hi: typeof en = {
   appName: "Paytm रक्षक", tagline: "आपका UPI सुरक्षा साथी",
@@ -27,6 +32,11 @@ const hi: typeof en = {
   check: "जाँचें", upiId: "UPI ID", message: "आपको मिला मैसेज", shop: "दुकान का नाम (वैकल्पिक)",
   sandbox: "सैंडबॉक्स", back: "वापस", notChecked: "जाँच नहीं हो सकी", language: "भाषा",
   loading: "काम चल रहा है…", newCase: "नया केस शुरू करें",
+  evConfirmed: "स्क्रीनशॉट पक्का हो गया ✓",
+  continuePay: "सभी पेमेंट डाल दिए (दो बार कटे तो दोनों)? तो रक्षक RBI रिफंड की समय-सीमा जाँचेगा।",
+  continueFraud: "रक्षक अब आपके केस में अगला कदम उठाएगा।",
+  continueBtn: "आगे बढ़ें", goToChat: "मदद में आगे बढ़ें →",
+  continueMsg: "मैंने पेमेंट के स्क्रीनशॉट डालकर पक्के कर दिए हैं। कृपया आगे बढ़ें।",
 };
 
 export type Dict = typeof en;

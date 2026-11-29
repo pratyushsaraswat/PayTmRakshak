@@ -205,7 +205,11 @@ def analyse_payment_issue(db: Session, case: Case, scenario: str | None = None) 
 
 
 def _add_deadline(db: Session, case: Case, kind: str, due_at: dt.datetime, note: str, source: str | None = None) -> None:
-    if db.execute(select(Deadline).where(Deadline.case_id == case.id, Deadline.kind == kind)).scalars().first():
+    existing = db.execute(select(Deadline).where(Deadline.case_id == case.id, Deadline.kind == kind)).scalars().first()
+    if existing:
+        if existing.status == "PENDING" and existing.due_at != due_at:
+            existing.due_at, existing.note = due_at, note
+            db.flush()
         return
     db.add(Deadline(case_id=case.id, kind=kind, due_at=due_at, note=note, source_url=source))
     db.flush()
@@ -216,6 +220,8 @@ def _check_payment_issue(ctx: ToolContext, args: dict) -> dict:
     db, case = ctx.db, ctx.case
     if not facts.confirmed_evidence(db, case.id):
         return {"ok": False, "error": "no confirmed evidence yet; ask the user to upload and confirm the screenshot(s)"}
+    if args.get("scenario") not in (None, "debited_not_credited", "debited_no_merchant_confirmation"):
+        return {"ok": False, "error": "unknown scenario", "hint": "Use debited_not_credited or debited_no_merchant_confirmation."}
     if args.get("scenario"):
         case_service.set_details(db, case, {"issue_scenario": args["scenario"]}, ctx.actor)
     a = analyse_payment_issue(db, case, args.get("scenario"))
