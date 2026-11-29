@@ -106,6 +106,16 @@ def test_mark_resolved_works_for_a_payment_issue_case_too(client):
     assert r["state"] == "RESOLVED"
 
 
+def test_admin_cases_lists_every_case_newest_first(client):
+    a = client.post("/cases", json={"case_type": "FRAUD"}).json()["id"]
+    b = client.post("/cases", json={"case_type": "PAYMENT_ISSUE"}).json()["id"]
+    rows = client.get("/admin/cases").json()
+    ids = [r["id"] for r in rows]
+    assert ids.index(b) < ids.index(a)  # newest (b) comes first
+    row_a = next(r for r in rows if r["id"] == a)
+    assert row_a["case_type"] == "FRAUD" and row_a["state"] == "REPORTED" and row_a["victim_name"] is None
+
+
 def test_registry_warning_appears_after_three_real_reporters(client):
     for n in range(3):
         cid = client.post("/cases", json={"reporter_id": f"person-{n}"}).json()["id"]

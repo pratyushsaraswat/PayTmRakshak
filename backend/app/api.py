@@ -505,6 +505,16 @@ def create_app(session_factory=None, services: Services | None = None, start_sch
     def registry_lookup(vpa: str, db: Session = Depends(get_db)):
         return registry.public_view(db, vpa)
 
+    @app.get("/admin/cases")
+    def all_cases(db: Session = Depends(get_db), _: None = Depends(admin)):
+        """Every case in the database, newest first -- for looking at raw data without opening SQLite directly."""
+        rows = db.execute(select(Case).order_by(Case.created_at.desc())).scalars().all()
+        return [{
+            "id": c.id, "case_type": c.case_type, "state": c.state, "language": c.language,
+            "reporter_id": c.reporter_id, "created_at": ist_iso(c.created_at),
+            "victim_name": (c.data or {}).get("victim_name"),
+        } for c in rows]
+
     @app.get("/admin/registry")
     def registry_stats(db: Session = Depends(get_db), _: None = Depends(admin)):
         return registry.counts(db)

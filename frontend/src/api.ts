@@ -89,6 +89,7 @@ export const api = {
     decide: (case_id: string, id: number, approve: boolean, approver: string) => post<unknown>(`/cases/${case_id}/approvals/${id}/decide`, { approve, approver }, true),
     resolveHandoff: (case_id: string, resolver: string, note?: string) => post<{ ok: boolean; case: CaseView }>(`/admin/handoffs/${case_id}/resolve`, { resolver, note }, true),
     registryStats: () => req<{ reports: number; vpas: number }>("/admin/registry", {}, true),
+    allCases: () => req<{ id: string; case_type: string; state: string; language: string; reporter_id: string; created_at: string; victim_name: string | null }[]>("/admin/cases", {}, true),
     review: (vpa: string, reviewer: string, decision: string, note?: string) => post<Record<string, any>>(`/admin/registry/${encodeURIComponent(vpa)}/review`, { reviewer, decision, note }, true),
     advance: (days: number) => post<{ demo_clock_offset_hours: number }>("/admin/clock/advance", { days }, true),
     resetClock: () => post<{ demo_clock_offset_hours: number }>("/admin/clock/reset", undefined, true),

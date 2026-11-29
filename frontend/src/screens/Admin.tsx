@@ -15,12 +15,13 @@ export default function Admin({ onOpenCase }: { onOpenCase: (c: CaseView) => voi
   const [err, setErr] = useState<string | null>(null);
   const [autorunBusy, setAutorunBusy] = useState(false);
   const [autorunNote, setAutorunNote] = useState<string | null>(null);
+  const [cases, setCases] = useState<{ id: string; case_type: string; state: string; reporter_id: string; created_at: string; victim_name: string | null }[]>([]);
 
   const load = useCallback(async () => {
     setErr(null);
     try {
-      const [h, a, s] = await Promise.all([api.admin.handoffs(), api.admin.approvals(), api.admin.registryStats()]);
-      setHandoffs(h); setApprovals(a); setStats(s);
+      const [h, a, s, allCases] = await Promise.all([api.admin.handoffs(), api.admin.approvals(), api.admin.registryStats(), api.admin.allCases()]);
+      setHandoffs(h); setApprovals(a); setStats(s); setCases(allCases);
     } catch (e) { setErr(errorText(e)); }
   }, []);
   useEffect(() => { void load(); }, [load]);
@@ -72,6 +73,19 @@ export default function Admin({ onOpenCase }: { onOpenCase: (c: CaseView) => voi
         {autorunBusy && <p className="text-xs text-slate-500">Running…</p>}
         {autorunNote && <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900">{autorunNote}</p>}
       </Card>
+
+      <Card><p className="mb-1 text-sm font-semibold">All cases ({cases.length})</p>
+        <div className="max-h-80 space-y-1 overflow-y-auto">
+          {cases.map((cs) => (
+            <div key={cs.id} className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 p-2 text-xs">
+              <div>
+                <div><b>{cs.id}</b> <Badge tone="blue">{cs.case_type}</Badge> <Badge>{cs.state}</Badge></div>
+                <div className="text-slate-500">{cs.victim_name ?? "(no name yet)"} · {cs.reporter_id} · {cs.created_at}</div>
+              </div>
+              <Button kind="ghost" onClick={() => { localStorage.setItem("rakshak.case", cs.id); api.getCase(cs.id).then(onOpenCase).catch((e) => setErr(errorText(e))); }}>Open</Button>
+            </div>))}
+        </div>
+        {cases.length === 0 && <p className="text-xs text-slate-500">No cases yet.</p>}</Card>
 
       <Card><p className="mb-1 text-sm font-semibold">Pending approvals ({approvals.length})</p>
         {approvals.map((a) => (
