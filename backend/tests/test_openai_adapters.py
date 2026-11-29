@@ -10,7 +10,7 @@ except ImportError:  # pragma: no cover
     import httpx as hx
 
 from app.adapters.claude import ClaudeMessageAnalyzer, ClaudeNarrator, ClaudeVisionExtractor
-from app.adapters.openai_llm import OpenAILLM
+from app.adapters.openai_llm import OpenAILLM, OpenAITranscriber
 
 
 def make(message, seen):
@@ -70,3 +70,20 @@ def test_history_with_tool_use_and_tool_result_round_trips():
     assert sent[1] == {"role": "user", "content": "my payment failed"}
     assert sent[2]["tool_calls"][0]["function"]["name"] == "get_case_status"
     assert sent[3] == {"role": "tool", "tool_call_id": "c1", "content": "{\"state\": \"REPORTED\"}"}
+
+
+def test_transcriber_sends_multipart_audio_and_parses_text():
+    seen = []
+
+    def handler(request: hx.Request) -> hx.Response:
+        seen.append({"content_type": request.headers.get("content-type", ""), "body": request.content})
+        return hx.Response(200, json={"text": "mera paisa chala gaya"})
+
+    client = openai.OpenAI(api_key="test", http_client=hx.Client(transport=hx.MockTransport(handler)), max_retries=0)
+    out = OpenAITranscriber(client, model="whisper-1").transcribe(b"\x1aE\xdf\xa3fake", "audio/webm", "hi")
+    assert out == "mera paisa chala gaya"
+    req = seen[0]
+    assert "multipart/form-data" in req["content_type"]
+    assert b'name="model"' in req["body"] and b"whisper-1" in req["body"]
+    assert b'name="language"' in req["body"] and b"hi" in req["body"]
+    assert b'filename="audio.webm"' in req["body"]

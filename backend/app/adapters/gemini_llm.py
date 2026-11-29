@@ -119,3 +119,29 @@ class GeminiLLM:
         out = dict(fc.args or {})
         log.info("forced_tool(%s) <- %s", tool["name"], out)
         return out
+
+
+TRANSCRIBE_SYSTEM = (
+    "Transcribe the speech in this audio clip exactly as spoken, in its original language and script. "
+    "Output ONLY the transcript text, nothing else — no preamble, no translation, no commentary. "
+    "If there is no speech, output nothing."
+)
+
+
+class GeminiTranscriber:
+    """Speech-to-text using Gemini's native audio understanding (no separate STT endpoint needed)."""
+
+    def __init__(self, client: genai.Client, model: str):
+        self.client, self.model = client, model
+
+    def transcribe(self, audio_bytes: bytes, mime_type: str, language_hint: str | None = None) -> str:
+        log.info("transcribe() -> model=%s bytes=%d mime=%s lang=%s", self.model, len(audio_bytes), mime_type, language_hint)
+        config = types.GenerateContentConfig(system_instruction=TRANSCRIBE_SYSTEM, max_output_tokens=800)
+        r = self.client.models.generate_content(
+            model=self.model,
+            contents=[types.Content(role="user", parts=[types.Part(inline_data=types.Blob(mime_type=mime_type, data=audio_bytes))])],
+            config=config,
+        )
+        text = "".join(p.text or "" for p in (r.candidates[0].content.parts or [])).strip()
+        log.info("transcribe() <- %r", text)
+        return text

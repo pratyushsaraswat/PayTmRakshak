@@ -29,6 +29,15 @@ class FakeNarrator:
         return self.text
 
 
+class FakeTranscriber:
+    def __init__(self, text="ok"):
+        self.text, self.calls = text, []
+
+    def transcribe(self, audio_bytes, mime_type, language_hint=None):
+        self.calls.append({"bytes": len(audio_bytes), "mime_type": mime_type, "language_hint": language_hint})
+        return self.text
+
+
 GOOD = {"amount_inr": 4900, "utr": "412345678901", "payee_vpa": "scammer@ybl", "timestamp_iso": "2026-11-26T10:12:00", "status": "success"}
 
 

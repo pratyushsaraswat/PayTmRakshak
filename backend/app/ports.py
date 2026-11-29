@@ -28,6 +28,11 @@ class MessageAnalyzer(Protocol):
     def analyze(self, text: str) -> dict[str, bool]: ...
 
 
+class Transcriber(Protocol):
+    def transcribe(self, audio_bytes: bytes, mime_type: str, language_hint: str | None = None) -> str:
+        """Returns the transcript text (can be empty if no speech was detected)."""
+
+
 @dataclass
 class HoldReceipt:
     reference: str
@@ -58,6 +63,7 @@ class Services:
     extractor: EvidenceExtractor | None = None
     narrator: Narrator | None = None
     message_analyzer: MessageAnalyzer | None = None
+    transcriber: Transcriber | None = None
     fraudnet: FraudNetPort | None = None
     link_checker: LinkChecker | None = None
     web: WebPresence | None = None

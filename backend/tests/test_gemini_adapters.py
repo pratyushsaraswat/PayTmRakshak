@@ -5,7 +5,7 @@ This proves the plumbing; it does not prove model accuracy, which needs a real k
 from google.genai import types
 
 from app.adapters.claude import ClaudeMessageAnalyzer, ClaudeNarrator, ClaudeVisionExtractor
-from app.adapters.gemini_llm import GeminiLLM
+from app.adapters.gemini_llm import GeminiLLM, GeminiTranscriber
 
 
 class FakeModels:
@@ -76,3 +76,15 @@ def test_history_with_tool_use_and_tool_result_round_trips():
     assert contents[0].parts[0].text == "my payment failed"
     assert contents[1].parts[1].function_call.name == "get_case_status"
     assert contents[2].parts[0].function_response.name == "get_case_status"
+
+
+def test_transcriber_sends_inline_audio_and_parses_text():
+    seen = []
+    llm = make([types.Part(text="mera paisa chala gaya")], seen)
+    out = GeminiTranscriber(llm.client, "gemini-2.5-flash").transcribe(b"\x1aE\xdf\xa3fake", "audio/webm", "hi")
+    assert out == "mera paisa chala gaya"
+    req = seen[0]
+    assert req["model"] == "gemini-2.5-flash"
+    assert req["contents"][0].parts[0].inline_data.mime_type == "audio/webm"
+    assert req["contents"][0].parts[0].inline_data.data == b"\x1aE\xdf\xa3fake"
+    assert "transcribe" in req["config"].system_instruction.lower()

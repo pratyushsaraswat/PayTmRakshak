@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
 
-from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
@@ -346,6 +346,28 @@ def create_app(session_factory=None, services: Services | None = None, start_sch
         return {"chain_ok": ok, "first_broken_seq": broken, "state_matches_log": case_service.state_matches_log(db, case), "events": [
             {"seq": e.seq, "type": e.type, "actor": e.actor, "ts": ist_iso(e.ts), "payload": e.payload, "hash": e.hash, "prev_hash": e.prev_hash}
             for e in events.list_events(db, case.id)]}
+
+    # ------------------------------------------------------------ voice
+    AUDIO_TYPES = {"audio/webm", "audio/ogg", "audio/wav", "audio/wave", "audio/x-wav", "audio/mp4", "audio/mpeg"}
+
+    @app.post("/transcribe")
+    async def transcribe(file: UploadFile = File(...), language: str | None = Form(default=None)):
+        if svc.transcriber is None:
+            raise HTTPException(503, "Voice input needs OPENAI_API_KEY or GEMINI_API_KEY on the server (Claude has no audio support). Please type instead.")
+        mime = (file.content_type or "").split(";")[0].strip()  # browsers send e.g. "audio/webm;codecs=opus"
+        if mime not in AUDIO_TYPES:
+            raise HTTPException(415, f"Unsupported audio type: {file.content_type}")
+        data = await file.read()
+        if not data or len(data) > MAX_UPLOAD:
+            raise HTTPException(413, "Recording is empty or larger than 8 MB")
+        log.info("POST /transcribe: %d bytes, %s, language=%s", len(data), mime, language)
+        try:
+            text = svc.transcriber.transcribe(data, mime, language)
+        except Exception as exc:  # noqa: BLE001
+            log.exception("transcription failed")
+            raise HTTPException(502, f"Could not transcribe audio ({type(exc).__name__}). Please type instead.")
+        log.info("/transcribe -> %r", text)
+        return {"text": text}
 
     # ------------------------------------------------------------ check + registry
     @app.post("/check")

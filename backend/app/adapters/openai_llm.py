@@ -101,3 +101,19 @@ class OpenAILLM:
         out = json.loads(tc.function.arguments or "{}")
         log.info("forced_tool(%s) <- %s", tool["name"], out)
         return out
+
+
+class OpenAITranscriber:
+    """Speech-to-text via OpenAI's Whisper endpoint (not the chat model)."""
+
+    def __init__(self, client: openai.OpenAI, model: str = "whisper-1"):
+        self.client, self.model = client, model
+
+    def transcribe(self, audio_bytes: bytes, mime_type: str, language_hint: str | None = None) -> str:
+        ext = {"audio/webm": "webm", "audio/ogg": "ogg", "audio/wav": "wav", "audio/mp4": "mp4", "audio/mpeg": "mp3"}.get(mime_type, "webm")
+        log.info("transcribe() -> model=%s bytes=%d mime=%s lang=%s", self.model, len(audio_bytes), mime_type, language_hint)
+        kwargs = {"language": language_hint} if language_hint else {}
+        r = self.client.audio.transcriptions.create(model=self.model, file=(f"audio.{ext}", audio_bytes, mime_type), **kwargs)
+        text = (r.text or "").strip()
+        log.info("transcribe() <- %r", text)
+        return text

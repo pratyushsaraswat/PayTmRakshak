@@ -56,6 +56,12 @@ export const api = {
     return req<{ evidence_id: string; issues: unknown[]; case: CaseView }>(`/cases/${id}/evidence`, { method: "POST", body: fd });
   },
   manual: (id: string, body: Record<string, unknown>) => post<{ case: CaseView }>(`/cases/${id}/evidence/manual`, body),
+  transcribe: (blob: Blob, mimeType: string, language?: string) => {
+    const fd = new FormData();
+    fd.append("file", blob, `clip.${mimeType.includes("ogg") ? "ogg" : "webm"}`);
+    if (language) fd.append("language", language);
+    return req<{ text: string }>("/transcribe", { method: "POST", body: fd });
+  },
   confirm: (id: string, eid: string, values: Record<string, unknown>) => post<CaseView>(`/cases/${id}/evidence/${eid}/confirm`, { values }),
   approveComplaint: (id: string, cid: number) => post<CaseView>(`/cases/${id}/complaints/${cid}/approve`),
   filed: (id: string, cid: number, reference: string) => post<CaseView>(`/cases/${id}/complaints/${cid}/filed`, { reference }),
