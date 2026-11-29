@@ -52,6 +52,8 @@ def allowed_next(case_type: CaseType | str, current: State | str) -> set[State]:
     nxt = set(GRAPHS[ct].get(cur, set()))
     if cur not in TERMINAL:
         nxt.add(State.ESCALATED)  # a human can always take over
+    if cur is State.ESCALATED:
+        nxt.add(State.RESOLVED)  # the reviewer who took the case over can close it out
     return nxt
 
 

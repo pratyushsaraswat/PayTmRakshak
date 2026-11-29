@@ -63,7 +63,10 @@ def _to_gemini_contents(messages: list[dict]) -> list[types.Content]:
                     parts.append(types.Part(text=b["text"]))
                 elif b.get("type") == "tool_use":
                     id_to_name[b["id"]] = b["name"]
-                    parts.append(types.Part(function_call=types.FunctionCall(name=b["name"], args=b.get("input") or {})))
+                    # Gemini 3 requires the thought_signature from the original response to be sent back
+                    # verbatim on this part, or the next call fails with INVALID_ARGUMENT; see complete().
+                    parts.append(types.Part(function_call=types.FunctionCall(name=b["name"], args=b.get("input") or {}),
+                                             thought_signature=b.get("thought_signature")))
             out.append(types.Content(role="model", parts=parts))
             continue
         # user turn: either tool results or raw content blocks (e.g. image + text)
@@ -97,7 +100,8 @@ class GeminiLLM:
                 blocks.append({"type": "text", "text": part.text})
             elif part.function_call:
                 blocks.append({"type": "tool_use", "id": part.function_call.id or part.function_call.name,
-                                "name": part.function_call.name, "input": dict(part.function_call.args or {})})
+                                "name": part.function_call.name, "input": dict(part.function_call.args or {}),
+                                "thought_signature": part.thought_signature})
                 stop_reason = "tool_use"
         log.info("complete() <- stop_reason=%s text_blocks=%d tool_calls=%s", stop_reason,
                   sum(1 for b in blocks if b["type"] == "text"), [b["name"] for b in blocks if b["type"] == "tool_use"])

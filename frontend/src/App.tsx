@@ -26,6 +26,7 @@ export default function App() {
   const [c, setC] = useState<CaseView | null>(null);
   const [tab, setTab] = useState<Tab>("chat");
   const [err, setErr] = useState<string | null>(null);
+  const [searchId, setSearchId] = useState("");
   const t = dict[lang];
 
   useEffect(() => { api.config().then(setCfg).catch((e) => setErr(errorText(e))); }, []);
@@ -43,6 +44,22 @@ export default function App() {
     } catch (e) { setErr(errorText(e)); }
   }, [lang, go]);
 
+  const tryExample = useCallback(async (type: CaseType) => {
+    setErr(null);
+    try {
+      const r = type === "FRAUD" ? await api.demo.seedFraud() : await api.demo.seedPaymentIssue();
+      localStorage.setItem("rakshak.case", r.case.id); setC(r.case); setTab("tracker"); go("case");
+    } catch (e) { setErr(errorText(e)); }
+  }, [go]);
+
+  const openById = useCallback(async (id: string) => {
+    setErr(null);
+    try {
+      const found = await api.getCase(id.trim());
+      localStorage.setItem("rakshak.case", found.id); setC(found); setTab("tracker"); go("case");
+    } catch (e) { setErr(errorText(e)); }
+  }, [go]);
+
   const tabs: [Tab, string][] = [["chat", t.chat], ["evidence", t.evidence], ["complaints", t.complaints], ["tracker", t.tracker], ["audit", t.audit]];
   const clockOn = (c?.demo_clock_offset_hours ?? cfg?.demo_clock_offset_hours ?? 0) !== 0;
 
@@ -58,15 +75,29 @@ export default function App() {
       {clockOn && <div className="bg-purple-600 px-3 py-1 text-center text-xs text-white">Demo clock is ahead by {c?.demo_clock_offset_hours ?? cfg?.demo_clock_offset_hours} hours</div>}
 
       <main className="min-h-0 flex-1 overflow-y-auto">
-        {view === "admin" && <Admin />}
+        {view === "admin" && <Admin onOpenCase={(nc) => { setC(nc); setTab("tracker"); go("case"); }} />}
         {view === "check" && <Check lang={lang} />}
         {view === "home" && (
           <div className="space-y-3 p-4">
             <ErrorBox message={err} />
-            <Button className="w-full !py-4 text-left" onClick={() => void start("FRAUD")}><div className="text-base">🛡️ {t.homeFraud}</div><div className="text-xs font-normal opacity-80">{t.homeFraudSub}</div></Button>
-            <Button className="w-full !py-4 text-left" onClick={() => void start("PAYMENT_ISSUE")}><div className="text-base">🔁 {t.homePay}</div><div className="text-xs font-normal opacity-80">{t.homePaySub}</div></Button>
+            <div className="space-y-1">
+              <Button className="w-full !py-4 text-left" onClick={() => void start("FRAUD")}><div className="text-base">🛡️ {t.homeFraud}</div><div className="text-xs font-normal opacity-80">{t.homeFraudSub}</div></Button>
+              <button className="w-full text-center text-xs text-sky-700 underline" onClick={() => void tryExample("FRAUD")}>⚡ Try example (instant, no AI call)</button>
+            </div>
+            <div className="space-y-1">
+              <Button className="w-full !py-4 text-left" onClick={() => void start("PAYMENT_ISSUE")}><div className="text-base">🔁 {t.homePay}</div><div className="text-xs font-normal opacity-80">{t.homePaySub}</div></Button>
+              <button className="w-full text-center text-xs text-sky-700 underline" onClick={() => void tryExample("PAYMENT_ISSUE")}>⚡ Try example (instant, no AI call)</button>
+            </div>
             <Button kind="ghost" className="w-full !py-4 text-left" onClick={() => go("check")}><div className="text-base">🔍 {t.homeCheck}</div><div className="text-xs font-normal text-slate-500">{t.homeCheckSub}</div></Button>
             {c && <Button kind="ghost" className="w-full" onClick={() => go("case")}>Continue case {c.id}</Button>}
+            <Card className="space-y-2">
+              <p className="text-sm font-semibold text-slate-800">Open a case by ID</p>
+              <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (searchId.trim()) void openById(searchId); }}>
+                <input value={searchId} onChange={(e) => setSearchId(e.target.value)} placeholder="e.g. da5170bcd0ec"
+                  className="flex-1 rounded-lg border border-slate-300 p-2 text-sm" />
+                <Button type="submit" disabled={!searchId.trim()}>Open</Button>
+              </form>
+            </Card>
             <Card className="space-y-1 text-xs text-slate-600">
               <p className="font-semibold text-slate-800">What is live and what is not</p>
               <div className="flex flex-wrap gap-1">

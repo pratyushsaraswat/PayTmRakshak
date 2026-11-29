@@ -94,6 +94,8 @@ export default function Tracker({ c, lang, onCase }: { c: CaseView; lang: Lang; 
         <div className="flex flex-wrap gap-2">
           {c.case_type === "PAYMENT_ISSUE" && c.state !== "REPORTED" && c.state !== "EVIDENCE_VERIFIED" && (
             <Button kind="ok" disabled={busy} onClick={() => void run(() => api.refund(c.id))}>{t.refundArrived}</Button>)}
+          {c.case_type === "FRAUD" && (c.state === "COMPLAINTS_PREPARED" || c.state === "TRACKING") && (
+            <Button kind="ok" disabled={busy} onClick={() => void run(() => api.markResolved(c.id))}>{t.caseResolved}</Button>)}
           <Button kind="ghost" disabled={busy} onClick={() => void run(() => api.escalate(c.id, "User asked for a person"))}>{t.talkPerson}</Button>
         </div>
       )}

@@ -24,6 +24,15 @@ export default function Check({ lang }: { lang: Lang }) {
     try { setR(await api.check({ upi_id: upi || undefined, message: msg || undefined, shop_name: shop || undefined })); }
     catch (e) { setErr(errorText(e)); setR(null); } finally { setBusy(false); }
   }
+
+  async function tryExample() {
+    setBusy(true); setErr(null);
+    try {
+      const { message } = await api.demo.checkExample();
+      setUpi(""); setShop(""); setMsg(message);
+      setR(await api.check({ message }));
+    } catch (e) { setErr(errorText(e)); setR(null); } finally { setBusy(false); }
+  }
   const tone = r ? TONE[r.band] : null;
   return (
     <div className="space-y-3 p-3">
@@ -34,7 +43,10 @@ export default function Check({ lang }: { lang: Lang }) {
           <textarea value={msg} onChange={(e) => setMsg(e.target.value)} rows={3} className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm text-slate-900" /></label>
         <label className="block text-xs font-medium text-slate-600">{t.shop}
           <input value={shop} onChange={(e) => setShop(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm text-slate-900" /></label>
-        <Button onClick={() => void go()} disabled={busy || !(upi || msg || shop)}>{busy ? t.loading : t.check}</Button>
+        <div className="flex gap-2">
+          <Button onClick={() => void go()} disabled={busy || !(upi || msg || shop)}>{busy ? t.loading : t.check}</Button>
+          <Button kind="ghost" onClick={() => void tryExample()} disabled={busy}>⚡ Try example</Button>
+        </div>
       </Card>
       <ErrorBox message={err} />
       {r && tone && (

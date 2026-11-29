@@ -35,11 +35,21 @@ def process_due_deadlines(db: Session, now: dt.datetime | None = None) -> list[d
     return changed
 
 
+def _close_out(db: Session, case: Case, actor: str, event_type: str, reason: str) -> None:
+    events.append_event(db, case.id, event_type, {}, actor=actor)
+    for d in db.execute(select(Deadline).where(Deadline.case_id == case.id, Deadline.status.in_(("PENDING", "DUE")))).scalars():
+        d.status = "DONE"
+    case_service.transition(db, case, "RESOLVED", actor, reason)  # raises IllegalTransition if not reachable from here
+
+
 def mark_refund_received(db: Session, case: Case, actor: str = "user") -> None:
     """The user tells us the money came back. We record it and close the case."""
     if case.case_type != "PAYMENT_ISSUE":
         raise states.IllegalTransition("only payment-issue cases can be resolved by a refund")
-    events.append_event(db, case.id, "refund_reported_by_user", {}, actor=actor)
-    for d in db.execute(select(Deadline).where(Deadline.case_id == case.id, Deadline.status.in_(("PENDING", "DUE")))).scalars():
-        d.status = "DONE"
-    case_service.transition(db, case, "RESOLVED", actor, "user reports the refund arrived")
+    _close_out(db, case, actor, "refund_reported_by_user", "user reports the refund arrived")
+
+
+def mark_case_resolved(db: Session, case: Case, actor: str = "user", note: str | None = None) -> None:
+    """The user tells us the matter is settled (money recovered, satisfied with the outcome, etc.)
+    and wants the case closed. Works for any case type/state from which RESOLVED is reachable."""
+    _close_out(db, case, actor, "case_resolved_by_user", note or "user reports the case is resolved")

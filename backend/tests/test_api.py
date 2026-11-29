@@ -83,6 +83,28 @@ def test_full_fraud_journey(client):
     assert audit["chain_ok"] and audit["state_matches_log"] and audit["events"][0]["type"] == "case_created"
     assert client.get("/registry/scammer@ybl").json()["status"] == "none"  # one reporter is not a public warning
 
+    resolved = client.post(f"/cases/{cid}/mark-resolved", json={"note": "money recovered"}).json()
+    assert resolved["state"] == "RESOLVED"
+    assert client.post(f"/cases/{cid}/mark-resolved").status_code == 409  # already resolved, not reachable again
+
+
+def test_mark_resolved_is_rejected_too_early_in_a_fraud_case(client):
+    cid = client.post("/cases", json={"case_type": "FRAUD"}).json()["id"]
+    assert client.post(f"/cases/{cid}/mark-resolved").status_code == 409  # REPORTED has no path to RESOLVED
+
+
+def test_mark_resolved_works_for_a_payment_issue_case_too(client):
+    cid = client.post("/cases", json={"case_type": "PAYMENT_ISSUE"}).json()["id"]
+    for i, (utr, status) in enumerate((("411111111111", "success"), ("422222222222", "failed"))):
+        client.post(f"/cases/{cid}/evidence/manual", json={
+            "amount_inr": 500, "utr": utr, "payee_vpa": "shop@okaxis", "timestamp_iso": f"2026-11-15T10:0{i}:00", "status": status})
+    llm = client.app.state.services.llm
+    llm.turns = [[tu("1", "check_payment_issue")], [{"type": "text", "text": "Checked."}]]
+    case = client.post(f"/cases/{cid}/messages", json={"text": "status?"}).json()["case"]
+    assert case["state"] == "TAT_CHECKED"  # RESOLVED is reachable from here per the PAYMENT_ISSUE graph
+    r = client.post(f"/cases/{cid}/mark-resolved").json()
+    assert r["state"] == "RESOLVED"
+
 
 def test_registry_warning_appears_after_three_real_reporters(client):
     for n in range(3):
@@ -151,6 +173,20 @@ def test_user_can_ask_for_a_human_and_admin_sees_the_brief(client):
     assert client.post(f"/cases/{cid}/escalate", json={}).status_code == 409
     queue = client.get("/admin/handoffs").json()
     assert queue[0]["case_id"] == cid and queue[0]["brief"]["handoff_reason"] == "I want to talk to someone"
+
+
+def test_reviewer_can_resolve_a_handed_off_case_and_it_leaves_the_queue(client):
+    cid = client.post("/cases", json={}).json()["id"]
+    client.post(f"/cases/{cid}/escalate", json={"reason": "I want to talk to someone"})
+
+    assert client.post(f"/admin/handoffs/{cid}/resolve", json={"resolver": ""}).status_code == 422  # named resolver required
+    r = client.post(f"/admin/handoffs/{cid}/resolve", json={"resolver": "Riya (Paytm support)", "note": "refunded manually"})
+    assert r.status_code == 200 and r.json()["case"]["state"] == "RESOLVED"
+
+    queue = client.get("/admin/handoffs").json()
+    assert all(row["case_id"] != cid for row in queue)  # cleared from the queue
+
+    assert client.post(f"/admin/handoffs/{cid}/resolve", json={"resolver": "Riya"}).status_code == 409  # already resolved
 
 
 def test_high_value_hold_waits_for_named_reviewer(client):

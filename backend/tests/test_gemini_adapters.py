@@ -78,6 +78,28 @@ def test_history_with_tool_use_and_tool_result_round_trips():
     assert contents[2].parts[0].function_response.name == "get_case_status"
 
 
+def test_thought_signature_round_trips_through_history():
+    """Gemini 3 requires the exact thought_signature from a function-call response to be sent back
+    on the next turn, or the API rejects the request with INVALID_ARGUMENT. Regression for a real
+    bug: the Anthropic-shaped tool_use block was dropping it on the second call in a multi-step loop."""
+    seen = []
+    llm = make([types.Part(function_call=types.FunctionCall(name="set_case_details", args={}), thought_signature=b"sig-123")], seen)
+    turn = llm.complete("sys", [{"role": "user", "content": "hi"}], [{"name": "set_case_details", "description": "d", "input_schema": {"type": "object", "properties": {}}}])
+    tool_use_block = next(b for b in turn.content if b["type"] == "tool_use")
+    assert tool_use_block["thought_signature"] == b"sig-123"
+
+    seen.clear()
+    llm2 = make([types.Part(text="ok")], seen)
+    messages = [
+        {"role": "user", "content": "hi"},
+        {"role": "assistant", "content": [tool_use_block]},
+        {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool_use_block["id"], "content": "{}"}]},
+    ]
+    llm2.complete("sys", messages, [])
+    sent_part = seen[0]["contents"][1].parts[0]
+    assert sent_part.thought_signature == b"sig-123"
+
+
 def test_transcriber_sends_inline_audio_and_parses_text():
     seen = []
     llm = make([types.Part(text="mera paisa chala gaya")], seen)

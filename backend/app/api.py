@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from . import clock
 from .config import get_settings
-from .core import agent, case_service, events, evidence_service, handoff, registry, scheduler, states, tools, trust, validators
+from .core import agent, case_service, demo_fixtures, events, evidence_service, handoff, registry, scheduler, states, tools, trust, validators
 from .db import create_all, make_engine, make_session_factory
 from .logging_conf import configure_logging, get_logger
 from .models import Approval, Case, Complaint, Deadline, Evidence
@@ -80,6 +80,15 @@ class ReviewIn(BaseModel):
 class ClockIn(BaseModel):
     days: int = 0
     hours: int = 0
+
+
+class ResolveHandoffIn(BaseModel):
+    resolver: str
+    note: Optional[str] = None
+
+
+class MarkResolvedIn(BaseModel):
+    note: Optional[str] = None
 
 
 # ---------------------------------------------------------------- views
@@ -243,6 +252,107 @@ def create_app(session_factory=None, services: Services | None = None, start_sch
         log.info("case=%s evidence=%s extracted, issues=%s", case.id, ev.id, ev.issues)
         return {"evidence_id": ev.id, "issues": ev.issues, "case": case_view(db, case)}
 
+    # ------------------------------------------------------------ demo autopilot
+    DEMO_DEFAULTS = {
+        "victim_name": "Demo Victim", "victim_mobile": "9876543210",
+        "scam_type": "fake_cashback_or_prize", "authorised_by_victim": True,
+        "story_summary": "I scanned a QR code / paid a UPI ID from a message promising a cashback offer; no cashback arrived.",
+    }
+
+    @app.post("/cases/{case_id}/demo-autorun")
+    async def demo_autorun(case_id: str, file: UploadFile = File(...), db: Session = Depends(get_db)):
+        """DEMO ONLY: one upload reads the screenshot with real AI, then auto-fills any missing victim
+        details, auto-confirms the extraction, requests the hold and prepares complaints -- with no
+        further taps. In the real product the user must tap to confirm extracted evidence themselves;
+        this shortcut exists only to make a fast, repeatable live demo, and says so in its response."""
+        case = load_case(db, case_id)
+        if case.case_type != "FRAUD":
+            raise HTTPException(400, "The demo autopilot is wired up for FRAUD cases only.")
+        if svc.extractor is None:
+            raise HTTPException(503, "Screenshot reading needs an LLM key on the server (ANTHROPIC_API_KEY, OPENAI_API_KEY, or GEMINI_API_KEY).")
+        if file.content_type not in evidence_service.EXT:
+            raise HTTPException(415, "Upload a PNG, JPEG, WEBP or GIF screenshot")
+        data = await file.read()
+        if not data or len(data) > MAX_UPLOAD:
+            raise HTTPException(413, "File is empty or larger than 8 MB")
+        log.info("case=%s POST /demo-autorun: %s (%d bytes, %s)", case.id, file.filename, len(data), file.content_type)
+
+        try:
+            ev = evidence_service.ingest_screenshot(db, case, svc.extractor, data, file.content_type, file.filename)
+        except Exception as exc:  # noqa: BLE001
+            log.exception("case=%s screenshot read failed", case.id)
+            raise HTTPException(502, f"Could not read the screenshot ({type(exc).__name__}). Please try again or enter the details by hand.")
+        log.info("case=%s evidence=%s extracted, issues=%s", case.id, ev.id, ev.issues)
+
+        missing_defaults = {k: v for k, v in DEMO_DEFAULTS.items() if not (case.data or {}).get(k)}
+        if missing_defaults:
+            case_service.set_details(db, case, missing_defaults, "demo-autorun")
+            log.info("case=%s demo-autorun auto-filled: %s", case.id, sorted(missing_defaults))
+
+        try:
+            evidence_service.confirm(db, case, ev, None, actor="demo-autorun")
+        except evidence_service.EvidenceInvalid as exc:
+            log.warning("case=%s demo-autorun could not auto-confirm: %s", case.id, exc.issues)
+            raise HTTPException(422, {
+                "stage": "confirm", "issues": [i.__dict__ for i in exc.issues],
+                "hint": "The screenshot didn't show every required field clearly enough (amount, UTR, UPI ID, time). "
+                        "Use the Evidence tab to confirm or correct the values by hand, then continue the chat.",
+                "case": case_view(db, case),
+            })
+        log.info("case=%s demo-autorun auto-confirmed evidence=%s", case.id, ev.id)
+
+        ctx = tools.ToolContext(db=db, case=case, services=svc, actor="demo-autorun")
+        hold = tools.execute(ctx, "request_hold", {})
+        pack = tools.execute(ctx, "prepare_complaints", {})
+        log.info("case=%s demo-autorun done: hold=%s complaints=%s", case.id, hold.get("status"), pack.get("prepared"))
+
+        return {
+            "note": "DEMO SHORTCUT: evidence was auto-confirmed and the hold/complaints ran without a human tap. "
+                    "In production, the user must confirm extracted evidence themselves before anything proceeds.",
+            "evidence_id": ev.id, "hold": hold, "complaints": pack, "case": case_view(db, case),
+        }
+
+    @app.post("/demo/seed-fraud")
+    def seed_demo_fraud(db: Session = Depends(get_db)):
+        """INSTANT EXAMPLE, zero LLM calls: fixed victim details + a fixed confirmed payment, so this
+        works even with no AI key, no credit, or no network. Typing your own story / uploading your
+        own screenshot on the real Fraud flow still goes through the live agent as normal."""
+        case = case_service.create_case(db, language="en", case_type="FRAUD", reporter_id="demo-judge-" + os.urandom(6).hex())
+        case_service.set_details(db, case, demo_fixtures.FRAUD_DETAILS, "demo-seed")
+        evidence_service.create_manual(db, case, demo_fixtures.FRAUD_EVIDENCE)  # auto-confirms -> EVIDENCE_VERIFIED
+        ctx = tools.ToolContext(db=db, case=case, services=svc, actor="demo-seed")
+        hold = tools.execute(ctx, "request_hold", {})
+        pack = tools.execute(ctx, "prepare_complaints", {})
+        log.info("case=%s seed-fraud done: hold=%s complaints=%s", case.id, hold.get("status"), pack.get("prepared"))
+        return {
+            "note": "INSTANT EXAMPLE: fixed demo data, no AI call was made. Start a real case from Home to use your own story/screenshot.",
+            "hold": hold, "complaints": pack, "case": case_view(db, case),
+        }
+
+    @app.post("/demo/seed-payment-issue")
+    def seed_demo_payment_issue(db: Session = Depends(get_db)):
+        """INSTANT EXAMPLE, zero LLM calls: a fixed duplicate-debit pair dated far enough in the past
+        that the RBI refund window has already elapsed, so the compensation path shows immediately."""
+        case = case_service.create_case(db, language="en", case_type="PAYMENT_ISSUE", reporter_id="demo-judge-" + os.urandom(6).hex())
+        case_service.set_details(db, case, demo_fixtures.PAYMENT_ISSUE_DETAILS, "demo-seed")
+        for ev in demo_fixtures.PAYMENT_ISSUE_EVIDENCE:
+            evidence_service.create_manual(db, case, ev)  # auto-confirms; 2nd call transitions -> EVIDENCE_VERIFIED
+        ctx = tools.ToolContext(db=db, case=case, services=svc, actor="demo-seed")
+        tat = tools.execute(ctx, "check_payment_issue", {})
+        pack = tools.execute(ctx, "prepare_complaints", {})
+        log.info("case=%s seed-payment-issue done: within_window=%s complaints=%s", case.id, tat.get("within_window"), pack.get("prepared"))
+        return {
+            "note": "INSTANT EXAMPLE: fixed demo data, no AI call was made. Start a real case from Home to use your own screenshots.",
+            "tat": tat, "complaints": pack, "case": case_view(db, case),
+        }
+
+    @app.get("/demo/check-example")
+    def demo_check_example():
+        """The message below is caught by Rakshak Check's deterministic regex rules alone (no AI
+        needed): it asks the user to approve/PIN to RECEIVE money and promises cashback. An AI key,
+        if configured, only adds to this reading; it is never required for this example to work."""
+        return {"message": demo_fixtures.CHECK_EXAMPLE_MESSAGE}
+
     @app.get("/cases/{case_id}/evidence/{evidence_id}/image")
     def evidence_image(case_id: str, evidence_id: str, db: Session = Depends(get_db)):
         load_case(db, case_id)
@@ -331,6 +441,18 @@ def create_app(session_factory=None, services: Services | None = None, start_sch
             raise HTTPException(409, str(exc))
         return case_view(db, case)
 
+    @app.post("/cases/{case_id}/mark-resolved")
+    def mark_resolved(case_id: str, body: MarkResolvedIn = MarkResolvedIn(), db: Session = Depends(get_db)):
+        """Closes any case (FRAUD or PAYMENT_ISSUE) once the user considers the matter settled --
+        e.g. money recovered, satisfied with the outcome. Parallel to /refund-received, which is
+        specifically for the payment-issue "refund arrived" wording."""
+        case = load_case(db, case_id)
+        try:
+            scheduler.mark_case_resolved(db, case, note=body.note)
+        except states.IllegalTransition as exc:
+            raise HTTPException(409, str(exc))
+        return case_view(db, case)
+
     @app.post("/cases/{case_id}/escalate")
     def escalate(case_id: str, body: EscalateIn, db: Session = Depends(get_db)):
         case = load_case(db, case_id)
@@ -404,6 +526,19 @@ def create_app(session_factory=None, services: Services | None = None, start_sch
             brief = next((e.payload for e in reversed(events.list_events(db, c.id)) if e.type == "handoff_created"), None)
             out.append({"case_id": c.id, "brief": brief})
         return out
+
+    @app.post("/admin/handoffs/{case_id}/resolve")
+    def resolve_handoff(case_id: str, body: ResolveHandoffIn, db: Session = Depends(get_db), _: None = Depends(admin)):
+        """A reviewer closes out a case they've taken over, clearing it from the hand-off queue."""
+        case = load_case(db, case_id)
+        if case.state != "ESCALATED":
+            raise HTTPException(409, f"Only an ESCALATED case can be resolved this way (case is {case.state})")
+        if not body.resolver.strip():
+            raise HTTPException(422, "A named resolver is required")
+        events.append_event(db, case.id, "handoff_resolved", {"note": body.note}, actor=body.resolver)
+        case_service.transition(db, case, "RESOLVED", body.resolver, body.note or "handoff resolved by reviewer")
+        log.info("case=%s hand-off resolved by %s", case.id, body.resolver)
+        return {"ok": True, "case": case_view(db, case)}
 
     @app.get("/admin/approvals")
     def pending_approvals(db: Session = Depends(get_db), _: None = Depends(admin)):

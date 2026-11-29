@@ -63,18 +63,31 @@ export const api = {
     return req<{ text: string }>("/transcribe", { method: "POST", body: fd });
   },
   confirm: (id: string, eid: string, values: Record<string, unknown>) => post<CaseView>(`/cases/${id}/evidence/${eid}/confirm`, { values }),
+  demoAutorun: (id: string, file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return req<{ note: string; evidence_id: string; hold: Record<string, any>; complaints: Record<string, any>; case: CaseView }>(
+      `/cases/${id}/demo-autorun`, { method: "POST", body: fd });
+  },
   approveComplaint: (id: string, cid: number) => post<CaseView>(`/cases/${id}/complaints/${cid}/approve`),
   filed: (id: string, cid: number, reference: string) => post<CaseView>(`/cases/${id}/complaints/${cid}/filed`, { reference }),
   pdfUrl: (id: string, cid: number) => `${BASE}/cases/${id}/complaints/${cid}/pdf`,
   imageUrl: (id: string, eid: string) => `${BASE}/cases/${id}/evidence/${eid}/image`,
   escalate: (id: string, reason: string) => post<CaseView>(`/cases/${id}/escalate`, { reason }),
   refund: (id: string) => post<CaseView>(`/cases/${id}/refund-received`),
+  markResolved: (id: string, note?: string) => post<CaseView>(`/cases/${id}/mark-resolved`, { note }),
   audit: (id: string) => req<Audit>(`/cases/${id}/audit`),
   check: (body: { upi_id?: string; message?: string; shop_name?: string; location_hint?: string }) => post<CheckResult>("/check", body),
+  demo: {
+    seedFraud: () => post<{ note: string; hold: Record<string, any>; complaints: Record<string, any>; case: CaseView }>("/demo/seed-fraud"),
+    seedPaymentIssue: () => post<{ note: string; tat: Record<string, any>; complaints: Record<string, any>; case: CaseView }>("/demo/seed-payment-issue"),
+    checkExample: () => req<{ message: string }>("/demo/check-example"),
+  },
   admin: {
     handoffs: () => req<{ case_id: string; brief: Record<string, any> | null }[]>("/admin/handoffs", {}, true),
     approvals: () => req<{ id: number; case_id: string; action: string; reason: string; args: Record<string, any> }[]>("/admin/approvals", {}, true),
     decide: (case_id: string, id: number, approve: boolean, approver: string) => post<unknown>(`/cases/${case_id}/approvals/${id}/decide`, { approve, approver }, true),
+    resolveHandoff: (case_id: string, resolver: string, note?: string) => post<{ ok: boolean; case: CaseView }>(`/admin/handoffs/${case_id}/resolve`, { resolver, note }, true),
     registryStats: () => req<{ reports: number; vpas: number }>("/admin/registry", {}, true),
     review: (vpa: string, reviewer: string, decision: string, note?: string) => post<Record<string, any>>(`/admin/registry/${encodeURIComponent(vpa)}/review`, { reviewer, decision, note }, true),
     advance: (days: number) => post<{ demo_clock_offset_hours: number }>("/admin/clock/advance", { days }, true),
