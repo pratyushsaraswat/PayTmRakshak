@@ -24,16 +24,25 @@ export default function App() {
   const [lang, setLang] = useState<Lang>((localStorage.getItem("rakshak.lang") as Lang) || "en");
   const [cfg, setCfg] = useState<PublicConfig | null>(null);
   const [c, setC] = useState<CaseView | null>(null);
-  const [tab, setTab] = useState<Tab>("chat");
+  const [tab, setTabState] = useState<Tab>(() => {
+    const saved = localStorage.getItem("rakshak.tab") as Tab | null;
+    return saved && ["chat", "evidence", "complaints", "tracker", "audit"].includes(saved) ? saved : "chat";
+  });
+  const setTab = useCallback((x: Tab) => { localStorage.setItem("rakshak.tab", x); setTabState(x); }, []);
   const [err, setErr] = useState<string | null>(null);
   const [searchId, setSearchId] = useState("");
+  const [restoring, setRestoring] = useState(() => !!localStorage.getItem("rakshak.case"));
   const t = dict[lang];
 
   useEffect(() => { api.config().then(setCfg).catch((e) => setErr(errorText(e))); }, []);
   useEffect(() => { localStorage.setItem("rakshak.lang", lang); }, [lang]);
   useEffect(() => {
     const id = localStorage.getItem("rakshak.case");
-    if (id && !c) api.getCase(id).then(setC).catch(() => localStorage.removeItem("rakshak.case"));
+    if (id && !c) {
+      api.getCase(id).then(setC)
+        .catch((e) => { if (e?.status === 404) localStorage.removeItem("rakshak.case"); })
+        .finally(() => setRestoring(false));
+    } else setRestoring(false);
   }, [c]);
 
   const start = useCallback(async (type: CaseType) => {
@@ -107,7 +116,8 @@ export default function App() {
             </Card>
           </div>
         )}
-        {view === "case" && !c && <div className="p-4"><Button onClick={() => go("home")}>{t.newCase}</Button></div>}
+        {view === "case" && !c && restoring && <div className="p-4 text-sm text-slate-500">{t.loading}</div>}
+        {view === "case" && !c && !restoring && <div className="p-4"><Button onClick={() => go("home")}>{t.newCase}</Button></div>}
         {view === "case" && c && (
           <div className="flex h-full flex-col">
             <nav className="flex shrink-0 overflow-x-auto border-b border-slate-200 bg-white text-sm">
@@ -117,6 +127,12 @@ export default function App() {
             <div className="flex items-center gap-2 bg-slate-100 px-3 py-1 text-[11px] text-slate-600">
               <Badge tone="blue">{c.case_type === "FRAUD" ? "Fraud" : "Payment issue"}</Badge><span>Case {c.id}</span><Badge>{c.state}</Badge>
             </div>
+            {c.approvals.some((a) => a.status === "PENDING") && (
+              <div role="status" className="shrink-0 bg-amber-50 px-3 py-2 text-xs text-amber-900 ring-1 ring-amber-200">
+                ⏳ Waiting for reviewer approval: {c.approvals.filter((a) => a.status === "PENDING").map((a) => a.reason || a.action).join("; ")}.
+                Complaints are prepared only after it is approved.
+              </div>
+            )}
             <div className="min-h-0 flex-1 overflow-y-auto">
               {tab === "chat" && <Chat c={c} lang={lang} onCase={setC} />}
               {tab === "evidence" && <Evidence c={c} lang={lang} onCase={setC} onContinue={() => setTab("chat")} />}

@@ -11,10 +11,16 @@ const TOOL_LABEL: Record<string, string> = {
 
 export default function Chat({ c, lang, onCase }: { c: CaseView; lang: Lang; onCase: (c: CaseView) => void }) {
   const t = dict[lang];
-  const [text, setText] = useState("");
+  const draftKey = `rakshak.draft.${c.id}`;
+  const eventsKey = `rakshak.events.${c.id}`;
+  const [text, setText] = useState(() => localStorage.getItem(draftKey) ?? "");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [events, setEvents] = useState<ToolEvent[]>([]);
+  const [events, setEvents] = useState<ToolEvent[]>(() => {
+    try { return JSON.parse(localStorage.getItem(eventsKey) ?? "[]"); } catch { return []; }
+  });
+  useEffect(() => { if (text) localStorage.setItem(draftKey, text); else localStorage.removeItem(draftKey); }, [text, draftKey]);
+  useEffect(() => { localStorage.setItem(eventsKey, JSON.stringify(events)); }, [events, eventsKey]);
   const [listening, setListening] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
   const recorderRef = useRef<MediaRecorder | null>(null);
